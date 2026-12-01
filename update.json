@@ -1,23 +1,25 @@
 {
-  "versionCode": 117,
-  "versionName": "1.11.34",
-  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.11.34",
-  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.11.34/ERead-1.11.34-release.apk",
+  "versionCode": 120,
+  "versionName": "1.11.35",
+  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.11.35",
+  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.11.35/ERead-1.11.35-release.apk",
   "mirrors": [
     {
       "name": "百度网盘",
-      "url": "https://pan.baidu.com/s/1ow9cNoLoCD_dUchTNbzkOg?pwd=READ",
+      "url": "https://pan.baidu.com/s/1zMCVLPp3YquK2lpuP4FNqg?pwd=READ",
       "extractionCode": "READ"
     },
     {
       "name": "夸克网盘",
-      "url": "https://pan.quark.cn/s/3a8bee507284",
-      "extractionCode": "szuJ"
+      "url": "https://pan.quark.cn/s/56866ad61b72",
+      "extractionCode": "CapJ"
     }
   ],
   "changelog": [
-    "单行书架书名按内容自然占行，作者、章节与进度排列更紧凑。",
-    "单行书架封面与三列模式统一尺寸，进度字号和样式保持一致。",
+    "改善 EPUB、MOBI 切换应用或锁屏返回后的阅读位置保持，减少重复整理排版数据的等待。",
+    "启动时恢复上次使用的主题，调整书架筛选项的点击效果对齐。",
+    "全文搜索显示全部匹配并按两级目录折叠分组，高亮最近结果所在目录。",
+    "新增默认开启的就近搜索，自动展开最近结果并滚动定位。",
     "更多功能请自行体验。"
   ]
 }
