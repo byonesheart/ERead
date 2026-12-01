@@ -52,6 +52,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 fun EReadApp(vm: ReaderViewModel, volumeEvents: Flow<Int>, updateSession: AppUpdateSession = viewModel(),
     openUpdateDownload: String? = null) {
     val systemDark = isSystemInDarkTheme()
+    if (vm.loading && !vm.startupAppearanceReady) {
+        Box(Modifier.fillMaxSize().background(if (systemDark) Color(0xFF151515) else Color(0xFFFAFAFA)))
+        return
+    }
     SideEffect { vm.updateSystemTheme(systemDark) }
     val dark = vm.state.themeMode.isDark(systemDark)
     CompositionLocalProvider(LocalSourceReloadIds provides vm.reloadingSourceIds, LocalSourceChangeIds provides vm.localSourceChangedIds, LocalSourceReimport provides { book ->

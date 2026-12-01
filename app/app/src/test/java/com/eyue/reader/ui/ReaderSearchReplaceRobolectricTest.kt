@@ -32,6 +32,39 @@ class ReaderSearchReplaceRobolectricTest {
         chapters = listOf(Chapter(title = "First chapter"), Chapter(title = "Second chapter")))
     private val document = ReaderDocument(listOf("MOON moon and another moon", "Last moon"), emptyList(), emptyList())
 
+    @Test fun searchResultsExpandThroughBothDirectoryLevels() {
+        androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+            .getSharedPreferences("reader_search", 0).edit().putBoolean("nearby", false).commit()
+        val nested = book.copy(chapters = listOf(Chapter(title = "第一卷"),
+            Chapter(title = "第一章", tocParentTitle = "第一卷"), Chapter(title = "第二章", tocParentTitle = "第一卷")))
+        compose.setContent { MaterialTheme { Column {
+            ReaderSearchPanel(nested, ReaderDocument(listOf("", "moon", "moon"), emptyList(), emptyList()), false, "moon", {}) { }
+        } } }
+        awaitNode(hasText("第一卷（2）"))
+        compose.onNodeWithText("第一章（1）").assertDoesNotExist()
+        compose.onNodeWithText("第一卷（2）").performClick()
+        compose.onNodeWithText("第一章（1）").assertIsDisplayed().performClick()
+        awaitTag("reader_search_result_1_0_0")
+        compose.onNodeWithTag("reader_search_result_2_0_0").assertDoesNotExist()
+    }
+
+    @Test fun collapsedGroupsAndNearbySearchUseTheCurrentReadingPosition() {
+        androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+            .getSharedPreferences("reader_search", 0).edit().putBoolean("nearby", false).commit()
+        compose.setContent { MaterialTheme { Column {
+            ReaderSearchPanel(book, document, false, "moon", {}, currentChapter = 1, currentOffset = 7) { }
+        } } }
+        awaitNode(hasText("找到 4 处结果"))
+        compose.onNodeWithTag("reader_search_result_0_0_0").assertDoesNotExist()
+        compose.onNodeWithTag("reader_search_result_1_0_5").assertDoesNotExist()
+        compose.onNodeWithTag("reader_search_group_${book.chapters[0].id}").performClick()
+        awaitTag("reader_search_result_0_0_0")
+        compose.onNodeWithTag("reader_search_nearby").performClick()
+        awaitTag("reader_search_result_1_0_5")
+        compose.onNodeWithTag("reader_search_result_1_0_5").assertIsDisplayed()
+        compose.onNodeWithTag("reader_search_result_0_0_0").assertDoesNotExist()
+    }
+
     @Test fun replacingASingleCaseInsensitiveMatchPreservesActualSourceTextAndLocation() {
         val replacements = mutableListOf<Triple<ReaderSearchResult, String, String>>()
         var jumps = 0
@@ -82,8 +115,8 @@ class ReaderSearchReplaceRobolectricTest {
             ReaderSearchPanel(book, many, false, "  moon  ", {}, onReplaceAll = { query, replacement -> call = query to replacement }) { }
         } } }
         awaitTag("reader_search_result_0_0_0")
-        awaitNode(hasText("显示前 100 个结果；全部替换会处理整本书的所有匹配"))
-        compose.onNodeWithText("显示前 100 个结果；全部替换会处理整本书的所有匹配").assertExists()
+        awaitNode(hasText("找到 111 处结果"))
+        compose.onNodeWithText("找到 111 处结果").assertExists()
         compose.onNodeWithTag("reader_search_replace_all").performClick()
         compose.runOnIdle { assertNull(call) }
         compose.onNodeWithText("替换为：删除匹配文字").assertExists()

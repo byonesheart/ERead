@@ -1927,7 +1927,8 @@ internal fun ReaderScreen(
                     }
                     ReaderSearchPanel(book, document, raster, searchQuery, { searchQuery = it },
                         onReplaceMatch = onReplaceMatch, onReplaceAll = onReplaceAll, replacing = textEditBusy,
-                        initialReplacement = resumeSearch?.replacement.orEmpty()) { result ->
+                        initialReplacement = resumeSearch?.replacement.orEmpty(),
+                        currentChapter = chapterIndex, currentOffset = characterOffset, currentPage = pageIndex) { result ->
                         val previous = ReaderReturnPosition(chapterIndex, pageIndex, characterOffset, positionImagePath,
                             currentPageRange?.imageIndex?.takeIf { it >= 0 }, chapterTitle, progress, false)
                         jump(result.chapter, result.page, result.offset)

@@ -102,7 +102,9 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     private data class ReaderViewport(val size: IntSize, val density: Density, val direction: LayoutDirection)
     private var readerViewport: ReaderViewport? = null
     private var preparingLayout = false
-    var state by mutableStateOf(LibraryState())
+    private val startupAppearance = com.eyue.reader.data.StartupAppearance(application)
+    val startupAppearanceReady get() = startupAppearance.available
+    var state by mutableStateOf(startupAppearance.read())
         private set
     var loading by mutableStateOf(true)
         private set
@@ -280,6 +282,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                 return@launch
             }
             val originalState = loaded.getOrThrow().withResolvedTheme(systemDark)
+            startupAppearance.save(originalState)
             saves.initialize(loaded.getOrThrow())
             state = originalState.copy(settings = originalState.settings.ensureActiveAppearanceProfile(),
                 comicSettings = originalState.comicSettings.ensureActiveAppearanceProfile())
@@ -616,6 +619,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun changed(newState: LibraryState) {
+        if (storageReady) startupAppearance.save(newState)
         state = newState
         saves.schedule()
     }

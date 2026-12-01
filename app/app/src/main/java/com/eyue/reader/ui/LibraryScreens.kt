@@ -459,7 +459,8 @@ private enum class ShelfCloudAction {
             listOf("全部", "在读", "读完").forEachIndexed { i, label ->
                 Text(label, fontSize = 12.sp, color = if (filter == i) Olive else Muted,
                     fontWeight = if (filter == i) FontWeight.SemiBold else FontWeight.Normal,
-                    modifier = Modifier.clip(appShape(9.dp)).clickable { filter = i }.padding(end = 19.dp, top = 8.dp, bottom = 8.dp))
+                    modifier = Modifier.offset(x = (-9.5).dp).clip(appShape(9.dp)).clickable { filter = i }
+                        .padding(horizontal = 9.5.dp, vertical = 8.dp))
             }
             Spacer(Modifier.weight(1f))
             if (onCloudBatch != null || onRemoveBatch != null || onMoveBooks != null) {
