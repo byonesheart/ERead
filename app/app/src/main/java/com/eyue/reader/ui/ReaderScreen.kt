@@ -316,11 +316,15 @@ internal fun ReaderScreen(
     val colors = MaterialTheme.colorScheme
     val palette = readerPalette(settings.background, settings.nightMode, colors, einkMode)
     val background = palette.background
+    val inkPaper = useInkPaper(settings.background, LocalAppThemeStyle.current, einkMode)
     val backgroundPath = settings.backgroundImagePath.takeIf { settings.background == ReaderBackground.IMAGE && !einkMode }
-    val backgroundImage by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, backgroundPath) {
-        value = withContext(Dispatchers.IO) { backgroundPath?.let { path ->
-            runCatching { BitmapLoader.decodeBounded(File(path), 1440, 2880, 2_000_000)?.asImageBitmap() }.getOrNull()
-        } }
+    val backgroundImage by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, backgroundPath, inkPaper) {
+        value = withContext(Dispatchers.IO) {
+            if (inkPaper) android.graphics.BitmapFactory.decodeResource(context.resources, com.eyue.reader.R.raw.ink_morning)?.asImageBitmap()
+            else backgroundPath?.let { path ->
+                runCatching { BitmapLoader.decodeBounded(File(path), 1440, 2880, 2_000_000)?.asImageBitmap() }.getOrNull()
+            }
+        }
     }
     val foreground = palette.foreground
     val textColor = settings.fontColor?.let(::Color) ?: foreground
@@ -1369,8 +1373,8 @@ internal fun ReaderScreen(
     // Keep each slot separate: one capture-heavy lambda fails ART verification on Android 16.
     val readerBody: @Composable BoxScope.() -> Unit = {
         backgroundImage?.let { bitmap ->
-            Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.fillMaxSize().background(if (settings.nightMode) Color.Black.copy(alpha = .72f) else Color.White.copy(alpha = .72f)))
+            Image(bitmap, null, Modifier.fillMaxSize(), contentScale = if (inkPaper) ContentScale.FillBounds else ContentScale.Crop)
+            Box(Modifier.fillMaxSize().background(if (settings.nightMode) Color.Black.copy(alpha = .72f) else if (inkPaper) Color.Transparent else Color.White.copy(alpha = .72f)))
         }
         // Permanent gutters keep typography and page counts unchanged when controls appear.
         val latestBodyTap by rememberUpdatedState { x: Float, y: Float -> tapPageAt(x, y) }
@@ -1593,8 +1597,8 @@ internal fun ReaderScreen(
                             dualPage, pageCounts, settings.pageTurnStyle, settings.readingMode == ReadingMode.VERTICAL_PAGED,
                             einkMode, background, backgroundContent = {
                                 backgroundImage?.let { bitmap ->
-                                    Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                                    Box(Modifier.fillMaxSize().background(if (settings.nightMode) Color.Black.copy(alpha = .72f) else Color.White.copy(alpha = .72f)))
+                                    Image(bitmap, null, Modifier.fillMaxSize(), contentScale = if (inkPaper) ContentScale.FillBounds else ContentScale.Crop)
+                                    Box(Modifier.fillMaxSize().background(if (settings.nightMode) Color.Black.copy(alpha = .72f) else if (inkPaper) Color.Transparent else Color.White.copy(alpha = .72f)))
                                 }
                             }, drag = paperDrag) { sourceChapter, sourcePage, settled ->
                         val interactive = settled && visualSpread == requestedSpread

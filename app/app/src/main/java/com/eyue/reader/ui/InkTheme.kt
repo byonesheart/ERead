@@ -2,7 +2,6 @@ package com.eyue.reader.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -31,24 +30,9 @@ internal fun inkPalette(dark: Boolean) = (if (dark) DarkAppColors else LightAppC
         surfaceContainerHighest = wash, surfaceContainerLowest = sheet)
 }
 
-internal val inkType = Typography().run {
-    fun androidx.compose.ui.text.TextStyle.song() = copy(fontFamily = FontFamily.Serif)
-    copy(displayLarge = displayLarge.song(),
-        displayMedium = displayMedium.song(),
-        displaySmall = displaySmall.song(),
-        headlineLarge = headlineLarge.song(),
-        headlineMedium = headlineMedium.song(),
-        headlineSmall = headlineSmall.song(),
-        titleLarge = titleLarge.song(),
-        titleMedium = titleMedium.song(),
-        titleSmall = titleSmall.song(),
-        bodyLarge = bodyLarge.song(),
-        bodyMedium = bodyMedium.song(),
-        bodySmall = bodySmall.song(),
-        labelLarge = labelLarge.song(),
-        labelMedium = labelMedium.song(),
-        labelSmall = labelSmall.song())
-}
+internal val appTitleFamily: FontFamily
+    @androidx.compose.runtime.Composable get() =
+        if (LocalAppThemeStyle.current == com.eyue.reader.data.AppThemeStyle.INK) FontFamily.Default else FontFamily.Serif
 
 // 24-unit pen strokes. The open page echoes the three arms of the E阅 mark.
 @Composable

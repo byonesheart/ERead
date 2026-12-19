@@ -330,7 +330,8 @@ internal fun EbookReaderSurface(
                     if (reuse) browser.envelope else ebookReaderHtml(source, script, UUID.randomUUID().toString(), initialOptions())
                         .also { browser.envelope = it }, openResource = store::openResource,
                     openFont = openFont, openBackground = {
-                        latestSettings.backgroundImagePath?.takeIf { latestSettings.background == ReaderBackground.IMAGE }
+                        if (latestConfig.optBoolean("inkPaper")) context.resources.openRawResource(com.eyue.reader.R.raw.ink_morning)
+                        else latestSettings.backgroundImagePath?.takeIf { latestSettings.background == ReaderBackground.IMAGE }
                             ?.let { path -> File(path).inputStream() }
                     }, onFailure = ::fail, onDocumentLoaded = { view ->
                         if (generation == latestGeneration && browser === webView) {
@@ -483,7 +484,8 @@ internal fun rememberEbookConfig(settings: ReaderSettings, foreground: Color, du
     val palette = readerPalette(settings.background, settings.nightMode, MaterialTheme.colorScheme, einkMode)
     val paper = palette.background
     val fontUrl = remember(settings.fontName, settings.fontPath) { ebookReaderFontUrl(settings) }
-    val config = remember(settings, foreground, dualPage, einkMode, fontScale, calibration, fontUrl, paper) {
+    val inkPaper = useInkPaper(settings.background, LocalAppThemeStyle.current, einkMode)
+    val config = remember(settings, foreground, dualPage, einkMode, fontScale, calibration, fontUrl, paper, inkPaper) {
         JSONObject().put("mode", settings.readingMode.name).put("turn", settings.pageTurnStyle.name)
             .put("authorCss", settings.useSourceCss).put("dual", dualPage).put("eink", einkMode)
             .put("vertical", settings.verticalText)
@@ -499,7 +501,8 @@ internal fun rememberEbookConfig(settings: ReaderSettings, foreground: Color, du
             .put("customInk", settings.fontColor != null)
             .put("dialogueColor", settings.dialogueColor.takeIf { settings.dialogueColorEnabled }?.let { "#%06x".format(it and 0xffffff) })
             .put("overrideInk", palette.overridePublisherColors).put("paper", "#%06x".format(paper.toArgb() and 0xffffff))
-            .put("paperImage", settings.backgroundImagePath?.takeIf { settings.background == ReaderBackground.IMAGE && !einkMode }
+            .put("inkPaper", inkPaper)
+            .put("paperImage", if (inkPaper) "https://eread.local/reader-background?v=ink" else settings.backgroundImagePath?.takeIf { settings.background == ReaderBackground.IMAGE && !einkMode }
                 ?.let { "https://eread.local/reader-background?v=${it.hashCode()}" })
             .put("left", settings.marginLeft).put("right", settings.marginRight)
             .put("top", settings.marginTop).put("bottom", settings.marginBottom)

@@ -166,13 +166,17 @@ private fun ReaderInterfaceSettings(settings: ReaderSettings, raster: Boolean, o
         ReaderInterfaceSlider("缩进", "首行缩进", settings.paragraphIndent, 0f..4f, .5f,
             { onSettings(settings.copy(paragraphIndent = it)) }, { "${it}字" })
     }
-    ReaderCollapsibleSection("纸张", ReaderBackgroundChoices.firstOrNull { it.first == settings.background }?.second
+    val inkPaper = useInkPaper(ReaderBackground.PAPER, LocalAppThemeStyle.current, LocalAppEinkMode.current)
+    val papers = if (inkPaper) listOf(ReaderBackground.PAPER to "江上清晨", ReaderBackground.PLAIN to "纸白") +
+        ReaderBackgroundChoices.drop(1) else ReaderBackgroundChoices
+    val selectedPaper = if (!inkPaper && settings.background == ReaderBackground.PLAIN) ReaderBackground.PAPER else settings.background
+    ReaderCollapsibleSection("纸张", papers.firstOrNull { it.first == selectedPaper }?.second
         ?: if (settings.background == ReaderBackground.IMAGE) "图片" else null) {
         if (raster) Text("保持原页排版，双指可缩放", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-        ReaderBackgroundChoices.chunked(3).forEachIndexed { index, choices -> ReaderSettingOptions(if (index == 0) "背景" else "") {
+        papers.chunked(3).forEachIndexed { index, choices -> ReaderSettingOptions(if (index == 0) "背景" else "") {
             choices.forEach { (value, name) ->
                 val preview = readerPalette(value, false, colors)
-                ReaderSettingChoice(name, settings.background == value,
+                ReaderSettingChoice(name, selectedPaper == value,
                     { onSettings(settings.copy(background = value)) },
                     Modifier.weight(1f).testTag("reader_background_${value.name.lowercase()}"), leading = {
                         Box(Modifier.size(16.dp).clip(appShape(3.dp)).background(preview.background)

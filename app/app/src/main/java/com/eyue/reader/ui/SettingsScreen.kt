@@ -20,7 +20,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,7 +47,7 @@ import java.util.Locale
             shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp) {
         Column(Modifier.fillMaxSize().padding(24.dp)) {
-            Text("书签与笔记", style = MaterialTheme.typography.headlineSmall, fontFamily = FontFamily.Serif)
+            Text("书签与笔记", style = MaterialTheme.typography.headlineSmall, fontFamily = appTitleFamily)
             Spacer(Modifier.height(16.dp))
             Text("共 ${state.annotations.size} 条标注", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 12.dp))
             OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("查找书名、摘录或笔记", fontSize = 12.sp) },

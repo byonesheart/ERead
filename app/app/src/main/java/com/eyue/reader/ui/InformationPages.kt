@@ -91,14 +91,25 @@ internal fun openAuthorLink(context: Context, url: String) {
 }
 
 @Composable internal fun ContributorsContent() {
-    Column(Modifier.fillMaxWidth().testTag("contributors_content"), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Image(painterResource(R.drawable.contributor_7mrlan), "7Mrlan 的头像", Modifier.size(88.dp).clip(appShape(12.dp)),
-            contentScale = ContentScale.Crop)
-        Text("7Mrlan", style = MaterialTheme.typography.titleLarge)
-        Text("提供星彩主题的界面设计与参考源码，参与软件测试，发现并反馈多项 Bug。",
-            style = MaterialTheme.typography.bodyMedium)
-        BrowserLink("GitHub · 7Mrlan", "https://github.com/7Mrlan", "contributor_7mrlan_github")
+    Column(Modifier.fillMaxWidth().testTag("contributors_content")) {
+        ContributorRow("7Mrlan", R.drawable.contributor_7mrlan, "星彩设计、测试与问题反馈", "https://github.com/7Mrlan")
+    }
+}
+
+@Composable private fun ContributorRow(name: String, avatar: Int, bio: String, homepage: String? = null) {
+    val context = LocalContext.current
+    val link = if (homepage.isNullOrBlank()) Modifier else Modifier
+        .testTag("contributor_${name.lowercase()}_github")
+        .clickable(onClickLabel = "访问个人主页") { openAuthorLink(context, homepage) }
+    Row(Modifier.fillMaxWidth().clip(appShape(12.dp)).then(link).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Image(painterResource(avatar), "$name 的头像", Modifier.size(48.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(bio, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        if (!homepage.isNullOrBlank()) Icon(Icons.Outlined.OpenInNew, null, Modifier.size(16.dp))
     }
 }
 

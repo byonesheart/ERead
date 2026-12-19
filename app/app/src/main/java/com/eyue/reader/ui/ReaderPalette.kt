@@ -13,6 +13,9 @@ internal val ReaderBackgroundChoices = listOf(
     ReaderBackground.PARCHMENT to "羊皮", ReaderBackground.MIST_GREEN to "雾绿", ReaderBackground.GRAY to "雾灰",
     ReaderBackground.CHARCOAL to "深灰", ReaderBackground.DARK to "暖夜")
 
+internal fun useInkPaper(background: ReaderBackground, style: com.eyue.reader.data.AppThemeStyle, eink: Boolean) =
+    !eink && background == ReaderBackground.PAPER && style == com.eyue.reader.data.AppThemeStyle.INK
+
 internal fun readerPalette(background: ReaderBackground, night: Boolean, colors: ColorScheme, eink: Boolean = false): ReaderPalette {
     if (eink) return ReaderPalette(if (night) Color.Black else Color.White,
         if (night) Color.White else Color.Black, if (night) Color.White else Color.Black, true)

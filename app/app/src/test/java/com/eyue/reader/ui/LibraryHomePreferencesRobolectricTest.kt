@@ -86,7 +86,7 @@ class LibraryHomePreferencesRobolectricTest {
         compose.onNodeWithTag("contributors_content").assertIsDisplayed()
         compose.onNodeWithText("7Mrlan").assertIsDisplayed()
         compose.onNodeWithContentDescription("7Mrlan 的头像").assertIsDisplayed()
-        compose.onNodeWithText("提供星彩主题的界面设计与参考源码，参与软件测试，发现并反馈多项 Bug。").assertIsDisplayed()
+        compose.onNodeWithText("星彩设计、测试与问题反馈").assertIsDisplayed()
         capture("contributors")
         compose.onNodeWithTag("contributor_7mrlan_github").performClick()
         compose.runOnIdle {

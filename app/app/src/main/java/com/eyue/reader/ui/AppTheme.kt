@@ -123,7 +123,7 @@ internal fun EReadTheme(dark: Boolean, eink: Boolean, style: AppThemeStyle, cont
     CompositionLocalProvider(LocalAppThemeStyle provides style, LocalAppEinkMode provides eink) {
         MaterialTheme(colorScheme = appColors(style, dark, eink),
             shapes = when (style) { AppThemeStyle.INK -> Shapes(small = RoundedCornerShape(3.dp), medium = RoundedCornerShape(6.dp), large = RoundedCornerShape(9.dp)); AppThemeStyle.PIXEL -> PixelAppShapes; AppThemeStyle.XINGCAI -> XingcaiAppShapes; else -> ClassicAppShapes },
-            typography = when (style) { AppThemeStyle.INK -> inkType; AppThemeStyle.PIXEL -> PixelAppTypography; AppThemeStyle.XINGCAI -> XingcaiAppTypography; else -> ClassicAppTypography },
+            typography = when (style) { AppThemeStyle.PIXEL -> PixelAppTypography; AppThemeStyle.XINGCAI -> XingcaiAppTypography; else -> ClassicAppTypography },
             content = content)
     }
 }

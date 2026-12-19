@@ -32,17 +32,32 @@ import org.robolectric.annotation.LooperMode
 class AppThemeSettingsRobolectricTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun inkPaperOnlyReplacesDefaultPaperOutsideEinkMode() {
+        assertTrue(useInkPaper(ReaderSettings().background, AppThemeStyle.INK, false))
+        assertFalse(useInkPaper(ReaderBackground.PAPER, AppThemeStyle.INK, true))
+        assertFalse(useInkPaper(ReaderBackground.PAPER, AppThemeStyle.CLASSIC, false))
+        ReaderBackground.entries.filterNot { it == ReaderBackground.PAPER }.forEach {
+            assertFalse(useInkPaper(it, AppThemeStyle.INK, false))
+        }
+    }
+
     @Test fun selectingPixelUpdatesTheWholeInterfaceWithoutOverwritingReaderPreferences() {
         val original = LibraryState(settings = ReaderSettings(fontSize = 25f, background = ReaderBackground.GREEN),
             comicSettings = ReaderSettings(fontSize = 16f, paragraphSpacing = 1.4f))
         var state by mutableStateOf(original)
         var shape: Shape? = null
         var colors: ColorScheme? = null
+        var systemType = false
         compose.setContent {
             EReadTheme(dark = false, eink = false, style = state.appTheme) {
                 val panelShape = appShape(24.dp)
                 val themeColors = MaterialTheme.colorScheme
-                SideEffect { shape = panelShape; colors = themeColors }
+                val typography = MaterialTheme.typography
+                SideEffect {
+                    shape = panelShape
+                    colors = themeColors
+                    systemType = typography.bodyLarge == androidx.compose.material3.Typography().bodyLarge
+                }
                 AppThemeSettingsPage(state.appTheme) { state = state.copy(appTheme = it) }
             }
         }
@@ -55,6 +70,7 @@ class AppThemeSettingsRobolectricTest {
         compose.onNodeWithTag("app_theme_ink").performClick().assertIsSelected()
         compose.runOnIdle {
             assertEquals(inkPalette(false).background, colors!!.background)
+            assertTrue(systemType)
             assertEquals(original.settings, state.settings)
         }
         compose.onNodeWithTag("app_theme_pixel").performClick().assertIsSelected()

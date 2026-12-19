@@ -35,7 +35,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Density
@@ -433,7 +432,7 @@ fun EReadApp(vm: ReaderViewModel, volumeEvents: Flow<Int>, updateSession: AppUpd
             ModalBottomSheet(onDismissRequest = { showImport = false }, containerColor = Paper,
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 28.dp)) {
-                    Text("导入书籍", fontFamily = FontFamily.Serif, fontSize = 26.sp, modifier = Modifier.padding(bottom = 12.dp))
+                    Text("导入书籍", fontFamily = appTitleFamily, fontSize = 26.sp, modifier = Modifier.padding(bottom = 12.dp))
                     ImportOption(Icons.Outlined.Description, "导入文件", "EPUB、TXT、MOBI、PDF、图片 · 自动分类，支持多选") {
                         selectedImportMode = vm.mode; showImport = false; tab = 1
                         files.launch(arrayOf("*/*"))

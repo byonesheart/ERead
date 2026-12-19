@@ -137,7 +137,7 @@ private enum class ShelfCloudAction {
     Column(Modifier.fillMaxWidth().clip(appShape(22.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(20.dp)) {
         Row(Modifier.clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 16.dp)) {
-                Text(book.title, fontSize = 24.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold,
+                Text(book.title, fontSize = 24.sp, fontFamily = appTitleFamily, fontWeight = FontWeight.SemiBold,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(book.displayAuthor, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                 Text(if (resume) chapterLabel(book) else if (book.isDemo) "原创示例 · 即刻试读" else "${book.format.name} · ${book.chapters.size} 章",
@@ -166,7 +166,7 @@ private enum class ShelfCloudAction {
 @Composable private fun StatCell(value: String, label: String, modifier: Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value, fontSize = if (LocalAppThemeStyle.current == AppThemeStyle.XINGCAI) 19.sp else 22.sp,
-            fontFamily = if (LocalAppThemeStyle.current == AppThemeStyle.XINGCAI) FontFamily.Default else FontFamily.Serif, color = Olive)
+            fontFamily = if (LocalAppThemeStyle.current == AppThemeStyle.XINGCAI) FontFamily.Default else appTitleFamily, color = Olive)
         Text(label, fontSize = if (LocalAppThemeStyle.current == AppThemeStyle.XINGCAI) 12.sp else 10.sp, color = Muted, modifier = Modifier.padding(top = 4.dp))
     }
 }
@@ -730,7 +730,7 @@ private enum class ShelfCloudAction {
             catch (error: CancellationException) { throw error }
             catch (error: Exception) { Result.failure(error) }
         }
-        AlertDialog(onDismissRequest = { details = null }, title = { Text(book.title, fontFamily = FontFamily.Serif) },
+        AlertDialog(onDismissRequest = { details = null }, title = { Text(book.title, fontFamily = appTitleFamily) },
             text = { Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("作者：${book.displayAuthor}")
                 Text("格式：${book.format.name}${if (book.isDemo) " · 原创示例" else ""}")
@@ -887,7 +887,7 @@ internal val LocalSourceReimport = staticCompositionLocalOf<(Book) -> Unit> { {}
             }
             Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
                 Text("E READ  /  ${book.format.name}", color = Color.White.copy(alpha = .55f), fontSize = 7.sp, letterSpacing = 1.sp)
-                Text(book.title, color = Color.White, fontFamily = FontFamily.Serif, fontSize = 19.sp, maxLines = 4, overflow = TextOverflow.Ellipsis, lineHeight = 27.sp)
+                Text(book.title, color = Color.White, fontFamily = appTitleFamily, fontSize = 19.sp, maxLines = 4, overflow = TextOverflow.Ellipsis, lineHeight = 27.sp)
                 Text(book.displayAuthor, color = Color.White.copy(alpha = .65f), fontSize = 8.sp)
             }
         }
@@ -938,7 +938,7 @@ internal val LocalSourceReimport = staticCompositionLocalOf<(Book) -> Unit> { {}
 @Composable fun EmptyLibrary(onImport: () -> Unit) {
     Column(Modifier.fillMaxWidth().clip(appShape(18.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(Icons.AutoMirrored.Outlined.MenuBook, null, Modifier.size(42.dp), tint = Olive)
-        Text("暂无书籍", fontFamily = FontFamily.Serif, fontSize = 21.sp, modifier = Modifier.padding(top = 17.dp))
+        Text("暂无书籍", fontFamily = appTitleFamily, fontSize = 21.sp, modifier = Modifier.padding(top = 17.dp))
         Text("从本地导入小说、漫画或 PDF", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 9.dp))
         Button(onClick = onImport, modifier = Modifier.padding(top = 20.dp), shape = appShape(10.dp)) { Icon(Icons.Outlined.Add, null, Modifier.size(17.dp)); Text("导入第一本书", fontSize = 12.sp) }
     }
