@@ -1366,14 +1366,8 @@ internal fun ReaderScreen(
     val renderChapters = book.chapters
     val renderStore = chapterStore
     val renderGeneration = layoutState.generation
-    ReaderViewport(Modifier.fillMaxSize().background(background).safeDrawingPadding().pointerInput(book.id) {
-        awaitPointerEventScope {
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                if (event.changes.any { it.pressed }) com.eyue.reader.data.ImportWorkPriority.interaction()
-            }
-        }
-    }) {
+    // Keep each slot separate: one capture-heavy lambda fails ART verification on Android 16.
+    val readerBody: @Composable BoxScope.() -> Unit = {
         backgroundImage?.let { bitmap ->
             Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             Box(Modifier.fillMaxSize().background(if (settings.nightMode) Color.Black.copy(alpha = .72f) else Color.White.copy(alpha = .72f)))
@@ -1648,6 +1642,8 @@ internal fun ReaderScreen(
                     settings, textColor, dualPage, einkMode, chineseConverter, Modifier.fillMaxSize()) { seekPreviewPage = it }
             }
         }
+    }
+    val readerBars: @Composable BoxScope.() -> Unit = {
         if (!chromeVisible && !showTextSave) ReaderStatus(settings, chapterTitle, muted, currentBookmarks.isNotEmpty())
         if (!chromeVisible) Text("${(progress * 100).toInt()}%  ·  " + if (directScroll && !sourceEbook) scrollPageProgress!!.label else
             "本章 $visiblePageEnd / $chapterPageCount 页" + if (partCount > 1) " · 图内 ${part + 1}/$partCount" else "",
@@ -1719,6 +1715,8 @@ internal fun ReaderScreen(
                 }
             }
         }
+    }
+    val floatingControls: @Composable BoxScope.() -> Unit = {
         if (chromeVisible && panel == null && selectedPassage == null && txtSelection == null) {
             ReaderBrightnessControl(requestedSettings.brightness, { onSettings(requestedSettings.copy(brightness = it)) },
                 Modifier.align(Alignment.BottomStart).padding(start = 8.dp,
@@ -1779,6 +1777,8 @@ internal fun ReaderScreen(
                 }
             }
         }
+    }
+    val readerOverlays: @Composable BoxScope.() -> Unit = {
         if (speechSession.active && followPagePrompt && !settings.ttsFollowPage && selectedPassage == null && txtSelection == null) {
             Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), color = colors.surfaceContainerHigh,
                 contentColor = colors.onSurface, shadowElevation = 6.dp,
@@ -1853,6 +1853,19 @@ internal fun ReaderScreen(
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         imagePreview?.let { ReaderImageViewer(it, { imagePreview = null }, Modifier.matchParentSize()) }
+    }
+    ReaderViewport(Modifier.fillMaxSize().background(background).safeDrawingPadding().pointerInput(book.id) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.changes.any { it.pressed }) com.eyue.reader.data.ImportWorkPriority.interaction()
+            }
+        }
+    }) {
+        readerBody()
+        readerBars()
+        floatingControls()
+        readerOverlays()
     }
 
     if (speechError != null) AlertDialog(onDismissRequest = { speechSession.clearError(speech) }, title = { Text("朗读失败") },
