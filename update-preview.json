@@ -1,11 +1,12 @@
 {
-  "versionCode": 121,
-  "versionName": "1.11.36-beta.1",
+  "versionCode": 122,
+  "versionName": "1.11.36-beta.2",
   "prerelease": true,
-  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.11.36-beta.1",
-  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.11.36-beta.1/ERead-1.11.36-beta.1-release.apk",
+  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.11.36-beta.2",
+  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.11.36-beta.2/ERead-1.11.36-beta.2-release.apk",
   "mirrors": [],
   "changelog": [
+    "修复部分设备打开书籍时阅读页闪退的问题。",
     "换上墨色书页图标，个性化设置新增笔墨主题。",
     "横屏阅读时书签、界面及设置在右半屏打开，非同步朗读可一键回到朗读点。",
     "图片与 PDF 可适应屏幕宽度或长度，超出屏幕的部分可继续翻页。",
