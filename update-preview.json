@@ -1,14 +1,14 @@
 {
-  "versionCode": 119,
-  "versionName": "1.11.35-beta.2",
+  "versionCode": 121,
+  "versionName": "1.11.36-beta.1",
   "prerelease": true,
-  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.11.35-beta.2",
-  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.11.35-beta.2/ERead-1.11.35-beta.2-release.apk",
+  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.11.36-beta.1",
+  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.11.36-beta.1/ERead-1.11.36-beta.1-release.apk",
   "mirrors": [],
   "changelog": [
-    "启动时恢复上次使用的主题，调整书架筛选项的点击效果对齐。",
-    "全文搜索显示全部匹配并按两级目录折叠分组，高亮最近结果所在目录。",
-    "新增默认开启的就近搜索，自动展开最近结果并滚动定位。",
-    "更多功能请自行体验。"
+    "换上墨色书页图标，个性化设置新增笔墨主题。",
+    "横屏阅读时书签、界面及设置在右半屏打开，非同步朗读可一键回到朗读点。",
+    "图片与 PDF 可适应屏幕宽度或长度，超出屏幕的部分可继续翻页。",
+    "优化本地扫描、备份检查、全文搜索与进度保存，减少重复排版测量。"
   ]
 }
