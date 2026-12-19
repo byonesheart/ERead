@@ -360,7 +360,7 @@ class ReaderScreenBookPageIndexRobolectricTest {
     }
 
     @Test fun scrollSourceCssSwitchesAndViewportRecompositionKeepTheLazyDocumentAndReadingPosition() {
-        settings = settings.copy(readingMode = ReadingMode.SCROLL)
+        settings = settings.copy(readingMode = ReadingMode.SCROLL, useSourceCss = false)
         readerHeight = 680.dp
         val book = lazyBook("p { line-height:1.1; }")
         show(book)
@@ -438,6 +438,7 @@ class ReaderScreenBookPageIndexRobolectricTest {
     }
 
     @Test fun sourceCssSwitchReflowsBodyButKeepsLegacySpecialFormattingAndRestoresItsChapterCache() {
+        settings = settings.copy(useSourceCss = false)
         val text = "HEADING\nBODY_MARKER " + "A paragraph that wraps across real screen pages. ".repeat(30)
         val heading = SourceTextStyle(0, 7, fontScale = 1.4f, bold = true)
         val body = SourceTextStyle(8, text.length, fontScale = 1.8f, paragraph = true)

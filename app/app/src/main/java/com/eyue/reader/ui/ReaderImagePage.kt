@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -87,6 +89,7 @@ internal suspend fun prepareReaderPageBitmap(context: Context, source: PageSourc
     }
 
 internal class ReaderPagedImages(
+    val sources: List<PageSource>,
     val displayed: ReaderPageLocation,
     val bitmaps: Map<PageSource, Result<Bitmap>>,
     val isReady: (ReaderPageLocation) -> Boolean
@@ -134,7 +137,7 @@ internal fun rememberReaderPagedImages(book: com.eyue.reader.data.Book, renderPa
         }
     }
     val displayed = if (requestedImages.all { it in preparedImages }) requestedSpread else displayedSpread
-    return ReaderPagedImages(displayed, preparedImages) { location -> spreadImages(location).all { it in preparedImages } }
+    return ReaderPagedImages(requestedImages, displayed, preparedImages) { location -> spreadImages(location).all { it in preparedImages } }
 }
 
 internal data class ReaderImagePreview(val bitmap: Bitmap, val zoom: Float, val focus: Offset)
@@ -178,6 +181,12 @@ internal fun ReaderImageViewer(preview: ReaderImagePreview, onClose: () -> Unit,
     }
 }
 
+internal fun imageParts(w: Int, h: Int, vw: Int, vh: Int, width: Boolean): Int {
+    if (minOf(w, h, vw, vh) <= 0) return 1
+    val ratio = h.toDouble() * vw / (w.toDouble() * vh)
+    return kotlin.math.ceil(if (width) ratio else 1 / ratio).toInt().coerceAtLeast(1)
+}
+
 @Composable
 internal fun ReaderImagePage(
     source: PageSource,
@@ -193,7 +202,7 @@ internal fun ReaderImagePage(
     pdfCrop: PdfCrop = PdfCrop(), onPageTap: ((Float, Float) -> Unit)? = null,
     onImagePreview: ((ReaderImagePreview) -> Unit)? = null,
     preparedBitmap: Result<Bitmap>? = null,
-    managedBitmap: Boolean = false
+    viewportHeight: Int = 0, part: Int = 0, managedBitmap: Boolean = false
 ) {
     val context = LocalContext.current
     val crop = pdfCrop.normalized()
@@ -217,15 +226,25 @@ internal fun ReaderImagePage(
     LaunchedEffect(cacheKey, managedBitmap) {
         if (!managedBitmap && decoded == null) decoded = prepareReaderPageBitmap(context, source, targetWidth, crop)
     }
+    fun scaleFor(w: Float, h: Float, image: Bitmap) = when {
+        crop.fitWidth -> w / image.width
+        paged -> h / image.height
+        else -> minOf(w / image.width, h / image.height)
+    }
+    fun origin(space: Float, extent: Float, index: Int): Float =
+        if (extent <= space) (space - extent) * .5f else -minOf(index * space, extent - space)
+    val currentPart by rememberUpdatedState(part)
     fun preview(point: Offset, size: IntSize, scale: Float) {
         val image = bitmap ?: return
-        val fit = minOf(size.width.toFloat() / image.width, size.height.toFloat() / image.height)
+        val fit = scaleFor(size.width.toFloat(), size.height.toFloat(), image)
         if (fit <= 0f) return
-        val focus = Offset(((point.x - size.width / 2f) / (image.width * fit)).coerceIn(-.5f, .5f),
-            ((point.y - size.height / 2f) / (image.height * fit)).coerceIn(-.5f, .5f))
+        val focus = Offset(((point.x - origin(size.width.toFloat(), image.width * fit, currentPart) - image.width * fit / 2f) / (image.width * fit)).coerceIn(-.5f, .5f),
+            ((point.y - origin(size.height.toFloat(), image.height * fit, currentPart) - image.height * fit / 2f) / (image.height * fit)).coerceIn(-.5f, .5f))
         latestPreview?.invoke(ReaderImagePreview(image, scale, focus))
     }
-    val layout = if (paged) Modifier.fillMaxSize() else {
+    val layout = if (paged) Modifier.fillMaxSize()
+    else if (!crop.fitWidth && viewportHeight > 0) Modifier.fillMaxWidth().height(with(LocalDensity.current) { viewportHeight.toDp() })
+    else {
         bitmap?.let { Modifier.fillMaxWidth().aspectRatio(it.width.toFloat() / it.height) }
             ?: Modifier.fillMaxWidth().heightIn(min = 280.dp)
     }
@@ -265,21 +284,25 @@ internal fun ReaderImagePage(
         when {
             failure != null -> Text("这一页读取失败：${failure.message ?: "文件损坏或已移除"}",
                 color = foreground, modifier = Modifier.padding(24.dp))
-            bitmap != null -> Image(
-                bitmap = bitmap.asImageBitmap(), contentDescription = description,
-                modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit
-            )
+            bitmap != null -> Canvas(Modifier.fillMaxSize(), contentDescription = description) {
+                val fit = scaleFor(size.width, size.height, bitmap)
+                val w = bitmap.width * fit
+                val h = bitmap.height * fit
+                drawImage(bitmap.asImageBitmap(), dstOffset = androidx.compose.ui.unit.IntOffset(
+                    origin(size.width, w, part).roundToInt(), origin(size.height, h, part).roundToInt()),
+                    dstSize = IntSize(w.roundToInt().coerceAtLeast(1), h.roundToInt().coerceAtLeast(1)))
+            }
             else -> BookLoadingAnimation(animate = !einkMode)
         }
         if (bitmap != null && speechOffset != null && speechGeometry != null) {
             val highlights = speechGeometry!!.paragraph(speechOffset)
             Canvas(Modifier.fillMaxSize().testTag("reader_pdf_speech_highlight")) {
                 val image = bitmap
-                val fit = minOf(size.width / image.width, size.height / image.height)
+                val fit = scaleFor(size.width, size.height, image)
                 val width = image.width * fit
                 val height = image.height * fit
-                val left = (size.width - width) / 2f
-                val top = (size.height - height) / 2f
+                val left = origin(size.width, width, part)
+                val top = origin(size.height, height, part)
                 clipRect(left, top, left + width, top + height) { highlights.mapNotNull { cropPdfSpeechRect(it, crop) }.forEach { rect ->
                     drawRect(Color(0xFFFFA66B).copy(alpha = .35f), Offset(left + rect.left * width, top + rect.top * height),
                         Size(rect.width * width, rect.height * height))

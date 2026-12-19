@@ -93,7 +93,7 @@ data class ChapterRulePreset(val id: String = UUID.randomUUID().toString(), val 
 
 // Shared by reader images and PDF pages; retain the legacy name/key for existing backups.
 data class PdfCrop(val enabled: Boolean = true, val left: Float = 0f, val right: Float = 0f,
-                   val top: Float = 0f, val bottom: Float = 0f) {
+                   val top: Float = 0f, val bottom: Float = 0f, val fitWidth: Boolean = true) {
     fun normalized(): PdfCrop {
         fun margin(value: Float) = if (value.isFinite()) value.coerceIn(0f, .4f) else 0f
         return copy(enabled = true, left = margin(left), right = margin(right), top = margin(top), bottom = margin(bottom))

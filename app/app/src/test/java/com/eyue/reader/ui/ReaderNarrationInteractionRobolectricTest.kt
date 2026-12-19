@@ -277,10 +277,10 @@ class ReaderNarrationInteractionRobolectricTest {
         compose.onNodeWithTag("reader_speech_prompt").assertIsDisplayed()
         compose.onNodeWithTag("reader_speech_bar").assertDoesNotExist()
         compose.onNodeWithText("确认").assertIsDisplayed()
-        compose.onNodeWithText("返回原位置").assertIsDisplayed()
+        compose.onNodeWithText("回到朗读点").assertIsDisplayed()
         val latestSpoken = paragraphOffset(0, 4) + 10
         emit(0, latestSpoken)
-        compose.onNodeWithText("返回原位置").performClick()
+        compose.onNodeWithText("回到朗读点").performClick()
         await { position.get()?.offset == latestSpoken }
         assertEquals("Returning the page must not restart audio", 1, voice.starts)
         assertTrue(voice.playing.value)
@@ -327,7 +327,7 @@ class ReaderNarrationInteractionRobolectricTest {
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         drain()
-        compose.onNodeWithText("返回原位置").performClick()
+        compose.onNodeWithText("回到朗读点").performClick()
         await { position.get()?.offset == latestSpoken }
         val nextSpoken = paragraphOffset(0, 6) + 10
         emit(0, nextSpoken)

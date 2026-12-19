@@ -124,7 +124,7 @@ class ReaderBookPageIndexRobolectricTest {
             brightness = .2f, ttsSpeed = 1.8f, ttsFollowPage = true)).complete)
         listOf(settings.copy(fontSize = 21f), settings.copy(lineHeight = 1.5f), settings.copy(paragraphSpacing = 1.2f),
             settings.copy(letterSpacing = .1f), settings.copy(fontName = "系统宋体"), settings.copy(bold = true),
-            settings.copy(chineseConversion = ChineseConversion.TRADITIONAL), settings.copy(useSourceCss = true)).forEach {
+            settings.copy(chineseConversion = ChineseConversion.TRADITIONAL), settings.copy(useSourceCss = !settings.useSourceCss)).forEach {
             assertTrue(session(style = it).pages.isEmpty())
         }
         assertTrue(session(width = 599).pages.isEmpty())

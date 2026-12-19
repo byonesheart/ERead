@@ -278,6 +278,9 @@ internal fun androidx.compose.foundation.layout.ColumnScope.ReaderSearchPanel(bo
     var confirmingAll by remember(book.id, book.contentVersion) { mutableStateOf(false) }
     val locationLabels = remember(book.chapters, book.publicationContents) { readerSearchLocationIndex(book.chapters, book.publicationContents) }
     val searchSources = remember(book.chapters) { book.chapters.map { it.id to it.textPath } }
+    val searchIndex = remember(book.id, book.contentVersion, searchSources, document?.readText, document?.text) {
+        ChapterSearchIndex()
+    }
     val editable = book.mode == LibraryMode.NOVEL && !raster && !book.cloudOnly &&
         book.format in setOf(BookFormat.TXT, BookFormat.EPUB, BookFormat.MOBI)
     val canReplace = editable && (onReplaceMatch != null || onReplaceAll != null)
@@ -303,9 +306,9 @@ internal fun androidx.compose.foundation.layout.ColumnScope.ReaderSearchPanel(bo
                         work.ensureActive()
                         val found = text.indexOf(needle, cursor, ignoreCase = true)
                         if (found < 0) break
-                        val result = ReaderSearchResult(chapter, page, found,
-                            text.substring((found - 35).coerceAtLeast(0), (found + needle.length + 65).coerceAtMost(text.length)).replace('\n', ' '))
-                        matches += ReaderSearchHit(result, text.substring(found, found + needle.length), absolute + found)
+                        val result = ReaderSearchResult(chapter, page, found, "")
+                        matches += ReaderSearchHit(result, if (text.startsWith(needle, found)) needle
+                            else text.substring(found, found + needle.length), absolute + found)
                         cursor = found + needle.length
                     }
                     absolute += text.length.toLong() + 1
@@ -317,7 +320,16 @@ internal fun androidx.compose.foundation.layout.ColumnScope.ReaderSearchPanel(bo
                 } else {
                     for (index in book.chapters.indices) {
                         work.ensureActive()
-                        search(document.readText?.invoke(index) ?: document.text.getOrNull(index).orEmpty(), index, 0)
+                        val length = searchIndex.absentLength(index, needle)
+                        if (length != null) {
+                            starts[index to 0] = absolute
+                            absolute += length + 1L
+                        } else {
+                            val text = searchIndex.text(index) {
+                                document.readText?.invoke(index) ?: document.text.getOrNull(index).orEmpty()
+                            }
+                            search(text, index, 0)
+                        }
                     }
                 }
                 matches to starts
@@ -359,7 +371,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.ReaderSearchPanel(bo
     val outline = remember(book.chapters, book.publicationContents) { readerContentsEntries(book.chapters, true, book.publicationContents) }
     val outlinePositions = remember(outline) { readerContentsPositionIndex(outline) }
     val outlineKeys = remember(outline) { outline.associateBy { it.key } }
-    val paths = remember(results, outline) { results.associateWith { hit ->
+    val paths = remember(results, outline) { results.distinctBy { it.result.chapter to it.result.page }.associateBy({ it.result.chapter to it.result.page }) { hit ->
         val entry = outline.getOrNull(outlinePositions.current(hit.result.chapter, hit.result.page))
         val chain = generateSequence(entry) { it.parentKey?.let(outlineKeys::get) }.toList().asReversed()
         (listOfNotNull(chain.firstOrNull(), chain.lastOrNull()).distinctBy { it.key }).ifEmpty {
@@ -370,16 +382,16 @@ internal fun androidx.compose.foundation.layout.ColumnScope.ReaderSearchPanel(bo
         val position = (searchStarts[currentChapter to if (raster) currentPage else 0] ?: 0L) + currentOffset
         results.minByOrNull { kotlin.math.abs(it.absolute - position) }
     }
-    val nearestKeys = paths[nearest].orEmpty().map { it.key }.toSet()
+    val nearestKeys = nearest?.let { paths[it.result.chapter to it.result.page] }.orEmpty().map { it.key }.toSet()
     LaunchedEffect(results, nearby) {
         expanded = if (nearby) nearestKeys else emptySet()
         pendingScroll = if (nearby) nearest?.let { "hit-${it.result.chapter}:${it.result.page}:${it.result.offset}" } else null
         if (!nearby) listState.scrollToItem(0)
     }
     val rows = remember(results, paths, expanded) { buildList {
-        results.groupBy { paths.getValue(it).first() }.forEach { (root, rootHits) ->
+        results.groupBy { paths.getValue(it.result.chapter to it.result.page).first() }.forEach { (root, rootHits) ->
             add(ReaderSearchRow(root.key, "${root.title}（${rootHits.size}）"))
-            if (root.key in expanded) rootHits.groupBy { paths.getValue(it).last() }.forEach { (section, hits) ->
+            if (root.key in expanded) rootHits.groupBy { paths.getValue(it.result.chapter to it.result.page).last() }.forEach { (section, hits) ->
                 if (section.key != root.key) add(ReaderSearchRow(section.key, "${section.title}（${hits.size}）", 1))
                 if (section.key == root.key || section.key in expanded) hits.forEach { hit ->
                     add(ReaderSearchRow("hit-${hit.result.chapter}:${hit.result.page}:${hit.result.offset}", hit = hit))
@@ -408,7 +420,20 @@ internal fun androidx.compose.foundation.layout.ColumnScope.ReaderSearchPanel(bo
                 }
             } else {
             val hit = row.hit
-            val result = hit.result
+            val raw = hit.result
+            val result by androidx.compose.runtime.produceState(raw, hit, searchIndex) {
+                try {
+                    value = withContext(Dispatchers.IO) {
+                        val text = if (raster) document?.pageText?.getOrNull(raw.chapter)?.getOrNull(raw.page).orEmpty()
+                        else searchIndex.text(raw.chapter) {
+                            document?.readText?.invoke(raw.chapter) ?: document?.text?.getOrNull(raw.chapter).orEmpty()
+                        }
+                        raw.copy(snippet = text.substring((raw.offset - 35).coerceAtLeast(0),
+                            (raw.offset + hit.matchedText.length + 65).coerceAtMost(text.length)).replace('\n', ' '))
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                  catch (error: Exception) { value = raw.copy(snippet = error.message ?: "无法读取摘要") }
+            }
             val tag = "${result.chapter}_${result.page}_${result.offset}"
             Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth().testTag("reader_search_result_$tag").combinedClickable(enabled = !replacing,

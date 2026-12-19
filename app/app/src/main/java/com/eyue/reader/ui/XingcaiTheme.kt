@@ -74,6 +74,7 @@ internal val XingcaiAppShapes = Shapes(RoundedCornerShape(8.dp), RoundedCornerSh
     RoundedCornerShape(14.dp), RoundedCornerShape(18.dp), RoundedCornerShape(20.dp))
 
 internal val AppThemeStyle.displayName: String get() = when (this) {
+    AppThemeStyle.INK -> "笔墨"
     AppThemeStyle.CLASSIC -> "经典"
     AppThemeStyle.PIXEL -> "像素"
     AppThemeStyle.XINGCAI -> "星彩"

@@ -37,6 +37,13 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 class ReaderImageCropRobolectricTest {
+    @Test fun splitOnlyTheOverflowingAxis() {
+        assertEquals(3, imageParts(100, 550, 300, 600, true))
+        assertEquals(1, imageParts(100, 550, 300, 600, false))
+        assertEquals(4, imageParts(800, 200, 300, 300, false))
+        assertEquals(1, imageParts(300, 600, 300, 600, true))
+    }
+
     @get:Rule val compose = createComposeRule()
     private val context get() = RuntimeEnvironment.getApplication()
 

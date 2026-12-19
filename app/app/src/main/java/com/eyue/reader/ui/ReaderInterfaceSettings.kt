@@ -203,6 +203,13 @@ private fun ReaderInterfaceSettings(settings: ReaderSettings, raster: Boolean, o
     if (pdf || raster || sourceCssAvailable) ReaderCollapsibleSection("图片／PDF 裁边",
         onReset = { onSettings(settings.copy(pdfCrop = PdfCrop())) }) {
         val crop = settings.pdfCrop.normalized()
+        ReaderSettingOptions("适应") {
+            listOf(true to "屏幕宽度", false to "屏幕长度").forEach { (width, name) ->
+                ReaderSettingChoice(name, crop.fitWidth == width, {
+                    onSettings(settings.copy(pdfCrop = crop.copy(fitWidth = width)))
+                }, Modifier.weight(1f))
+            }
+        }
         listOf("左" to crop.left, "右" to crop.right, "上" to crop.top, "下" to crop.bottom).forEach { (label, value) ->
             ReaderInterfaceSlider("${label}边", "图片${label}侧裁边", value, 0f..0.4f, .01f, { amount ->
                 val changed = when (label) { "左" -> crop.copy(left = amount); "右" -> crop.copy(right = amount)

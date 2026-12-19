@@ -25,6 +25,12 @@ class LibraryRepository(private val context: Context) {
     internal fun epubIndexFile(book: Book): File? = LegacyEpubIndex.find(context, book)
     private val stateFile = AtomicFile(File(context.filesDir, "library.json"))
     private val positionsFile = AtomicFile(File(context.filesDir, "reading_positions.json"))
+    // The hot file contains the last batch only. Fold it into the checkpoint
+    // when changing books, always committing the checkpoint before replacing the hot file.
+    private val checkpoint = AtomicFile(File(context.filesDir, "reading_checkpoint.json"))
+    private val lastBooks = mutableMapOf<String, Book>()
+    private var hot = emptyMap<String, JSONObject>()
+    private var checkpointEntries = emptyMap<String, JSONObject>()
     private var positionRevision: String? = null
     private companion object {
         // AtomicFile needs a shared lock across the UI and background repository instances.
@@ -93,7 +99,7 @@ class LibraryRepository(private val context: Context) {
                     else defaultCommonVoiceRoles()
             )
             positionRevision = json.optString("positionRevision", "legacy")
-            return readPositions(state)
+            return readPositions(state).also { lastBooks.clear(); it.books.associateByTo(lastBooks, Book::id) }
         } catch (error: Exception) {
             throw IllegalStateException("书架数据无法读取，原文件已保留：${error.message}", error)
         }
@@ -140,6 +146,11 @@ class LibraryRepository(private val context: Context) {
             positionRevision = revision
             // A new revision makes a surviving old sidecar harmless even after an interrupted save.
             positionsFile.delete()
+            checkpoint.delete()
+            lastBooks.clear()
+            state.books.associateByTo(lastBooks, Book::id)
+            hot = emptyMap()
+            checkpointEntries = emptyMap()
         } catch (error: Throwable) {
             stateFile.failWrite(output)
             throw error
@@ -154,28 +165,47 @@ class LibraryRepository(private val context: Context) {
             }
             load()
         }
-        val json = JSONObject().put("positionRevision", positionRevision).put("readingSeconds", state.readingSeconds)
-            .put("books", JSONArray(state.books.map { book ->
+        val changed = state.books.filter { lastBooks[it.id] !== it }
+        if (hot.isNotEmpty() && changed.isNotEmpty() && !changed.map { it.id }.toSet().containsAll(hot.keys)) {
+            val merged = checkpointEntries + hot
+            writePositionFile(checkpoint, JSONObject().put("positionRevision", positionRevision)
+                .put("books", JSONArray(merged.values)))
+            checkpointEntries = merged
+        }
+        val batch = if (changed.isEmpty()) hot else changed.associate { book ->
+            book.id to
                 JSONObject().put("id", book.id).put("contentVersion", book.contentVersion)
                     .put("chapterIndex", book.chapterIndex).put("pageIndex", book.pageIndex)
                     .put("characterOffset", book.characterOffset).put("progress", book.progress.toDouble())
                     .put("lastReadAt", book.lastReadAt).put("positionImagePath", book.positionImagePath)
-            }))
-        val output = positionsFile.startWrite()
+        }
+        writePositionFile(positionsFile, JSONObject().put("positionRevision", positionRevision)
+            .put("readingSeconds", state.readingSeconds).put("books", JSONArray(batch.values)))
+        hot = batch
+        changed.associateByTo(lastBooks, Book::id)
+    }
+
+    private fun writePositionFile(file: AtomicFile, json: JSONObject) {
+        val output = file.startWrite()
         try {
             output.write(json.toString().toByteArray(Charsets.UTF_8))
-            positionsFile.finishWrite(output)
+            file.finishWrite(output)
         } catch (error: Exception) {
-            positionsFile.failWrite(output)
+            file.failWrite(output)
             throw error
         }
     }
 
     private fun readPositions(state: LibraryState): LibraryState {
-        if (!positionsFile.baseFile.exists() && !File(positionsFile.baseFile.path + ".bak").exists()) return state
-        val json = JSONObject(positionsFile.readFully().toString(Charsets.UTF_8))
-        if (json.optString("positionRevision") != positionRevision) return state
-        val positions = json.array("books").objects().associateBy { it.optString("id") }
+        fun snapshot(file: AtomicFile): JSONObject {
+            if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return JSONObject()
+            return JSONObject(file.readFully().toString(Charsets.UTF_8))
+                .takeIf { it.optString("positionRevision") == positionRevision } ?: JSONObject()
+        }
+        val json = snapshot(positionsFile)
+        hot = json.array("books").objects().associateBy { it.optString("id") }
+        checkpointEntries = snapshot(checkpoint).array("books").objects().associateBy { it.optString("id") }
+        val positions = checkpointEntries + hot
         return state.copy(readingSeconds = json.optLong("readingSeconds", state.readingSeconds), books = state.books.map { book ->
             val position = positions[book.id]?.takeIf { it.optInt("contentVersion", -1) == book.contentVersion }
                 ?: return@map book
@@ -472,7 +502,7 @@ class LibraryRepository(private val context: Context) {
                 .let { if (it.isFinite()) it.coerceIn(2f, 120f) else defaults.autoPageSeconds },
             pdfCrop = json.optJSONObject("pdfCrop")?.let { crop -> PdfCrop(crop.optBoolean("enabled"),
                 crop.optDouble("left", 0.0).toFloat(), crop.optDouble("right", 0.0).toFloat(),
-                crop.optDouble("top", 0.0).toFloat(), crop.optDouble("bottom", 0.0).toFloat()).normalized() } ?: defaults.pdfCrop,
+                crop.optDouble("top", 0.0).toFloat(), crop.optDouble("bottom", 0.0).toFloat(), crop.optBoolean("fitWidth", true)).normalized() } ?: defaults.pdfCrop,
             marginLeft = margin("marginLeft", defaults.marginLeft), marginRight = margin("marginRight", defaults.marginRight),
             marginTop = margin("marginTop", defaults.marginTop), marginBottom = margin("marginBottom", defaults.marginBottom),
             fontColor = json.readReaderColor("fontColor"), dialogueColorEnabled = json.optBoolean("dialogueColorEnabled"),
@@ -519,7 +549,7 @@ class LibraryRepository(private val context: Context) {
         .apply {
             if (settings.tapPaging != TapPagingMode.OFF) put("tapPaging", settings.tapPaging.name)
             if (settings.pdfCrop != PdfCrop()) with(settings.pdfCrop.normalized()) {
-                put("pdfCrop", JSONObject().put("enabled", enabled).put("left", left.toDouble())
+                put("pdfCrop", JSONObject().put("fitWidth", fitWidth).put("enabled", enabled).put("left", left.toDouble())
                     .put("right", right.toDouble()).put("top", top.toDouble()).put("bottom", bottom.toDouble()))
             }
         }

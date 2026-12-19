@@ -52,6 +52,11 @@ class AppThemeSettingsRobolectricTest {
             assertEquals(LightAppColors.primary, colors!!.primary)
             assertTrue(shape!!.createOutline(Size(200f, 100f), LayoutDirection.Ltr, Density(1f)) is Outline.Rounded)
         }
+        compose.onNodeWithTag("app_theme_ink").performClick().assertIsSelected()
+        compose.runOnIdle {
+            assertEquals(inkPalette(false).background, colors!!.background)
+            assertEquals(original.settings, state.settings)
+        }
         compose.onNodeWithTag("app_theme_pixel").performClick().assertIsSelected()
         compose.onNodeWithTag("app_theme_classic").assertIsNotSelected()
         compose.runOnIdle {

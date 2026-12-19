@@ -81,6 +81,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     private val cloudHistory = CloudBackupHistory(application)
     private val shelfRenamePreferences = application.getSharedPreferences("shelf_renames", 0)
     private val cloudDirtyIndex = CloudDirtyBookIndex(repository)
+    private var lastFileCheck = 0L
     private var cloudDirtyFilesRevision by mutableStateOf(0)
     private var openJob: Job? = null
     private var contentsJob: Job? = null
@@ -619,7 +620,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun changed(newState: LibraryState) {
-        if (storageReady) startupAppearance.save(newState)
+        if (storageReady && (newState.appTheme != state.appTheme || newState.themeMode != state.themeMode || newState.einkMode != state.einkMode)) startupAppearance.save(newState)
         state = newState
         saves.schedule()
     }
@@ -853,7 +854,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         sourceScanJob?.cancel(); scanningLocalSources = false
         scanLocalSources()
     }
-    fun scanLocalSourcesNow() = scanLocalSources()
+    fun scanLocalSourcesNow() = scanLocalSources(force = true)
     fun refreshSourceAccess() {
         sourceAccessJob?.cancel()
         sourceAccessJob = viewModelScope.launch {
@@ -861,10 +862,10 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
             sourceAuthorizations = withContext(Dispatchers.IO) { books.associate { it.id to localSourceAuthorized(getApplication(), it) } }
         }
     }
-    private fun scanLocalSources() {
+    private fun scanLocalSources(force: Boolean = false) {
         refreshSourceAccess()
         if (state.sourceScanMode == SourceScanMode.AUTO && sourceWatchJob?.isActive != true) sourceWatchJob = viewModelScope.launch {
-            while (true) { delay(30_000); if (sourceScanJob?.isActive != true) scanLocalSources() }
+            while (true) { delay(30_000); if (foreground && sourceScanJob?.isActive != true) scanLocalSources() }
         }
         val generation = ++sourceScanGeneration
         sourceScanJob?.cancel()
@@ -883,7 +884,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                             pendingSourceReloadIds = pendingSourceReloadIds + book.id
                         val modified = withContext(Dispatchers.IO) {
                             val work = kotlinx.coroutines.currentCoroutineContext()
-                            scanner.changed(book) { work.ensureActive() }
+                            scanner.changed(book, incremental = !force) { ImportWorkPriority.checkpoint { work.ensureActive() } }
                         }
                         if (state.books.none { it.id == book.id && it.contentVersion == book.contentVersion && it.sourceUri == book.sourceUri }) continue
                         localSourceChangedIds = if (modified) localSourceChangedIds + book.id else localSourceChangedIds - book.id
@@ -1231,10 +1232,18 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
 
     private suspend fun backupOnForeground() {
         refreshCloudConfiguration()
-        if (cloudConfigured && storageReady) {
-            persistNow()
-            CloudBackupAutomation.foreground(getApplication(), state, true)
+        val account = cloudIdentity ?: return
+        if (!cloudConfigured || !storageReady || !state.cloudAutoBackup) return
+        persistNow()
+        val snapshot = state
+        val candidates = withContext(Dispatchers.IO) {
+            val job = kotlinx.coroutines.currentCoroutineContext()
+            cloudDirtyIndex.dirtyBookIds(snapshot, account, cloudHistory) {
+                ImportWorkPriority.checkpoint { job.ensureActive() }
+            }
         }
+        if (candidates.isNotEmpty() && account == cloudIdentity && state.cloudAutoBackup)
+            CloudBackupAutomation.foreground(getApplication(), state, true, candidates)
     }
 
     private suspend fun refreshCloudConfiguration() {
@@ -1245,9 +1254,13 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
             }
             cloudAccount = account.orEmpty()
             cloudServerUrl = server ?: com.eyue.reader.data.cloud.DEFAULT_WEBDAV_SERVER
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (identity != cloudIdentity || !cloudConfigured || now - lastFileCheck >= 3_600_000L) {
+                lastFileCheck = now
+                cloudDirtyFilesRevision++
+            }
             cloudIdentity = identity
             cloudConfigured = account != null
-            cloudDirtyFilesRevision++
             if (identity != null) {
                 val before = state
                 if (state.cloudIdentity != null && state.cloudIdentity != identity) {

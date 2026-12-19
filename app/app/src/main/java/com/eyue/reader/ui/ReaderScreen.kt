@@ -241,7 +241,6 @@ internal fun ReaderScreen(
     var speechDetached by remember(book.id) { mutableStateOf(false) }
     var followPagePrompt by remember(book.id) { mutableStateOf(false) }
     var promptOnReturn by remember(book.id) { mutableStateOf(false) }
-    val latestNightMode by rememberUpdatedState(settings.nightMode)
     val latestTtsSpeed by rememberUpdatedState(settings.ttsSpeed)
     val latestTtsFollowPage by rememberUpdatedState(settings.ttsFollowPage)
     val raster = (book.format == BookFormat.IMAGES || book.format == BookFormat.PDF ||
@@ -402,6 +401,21 @@ internal fun ReaderScreen(
                     (pageIndex == currentPages.lastIndex && item.characterOffset == it.end))
             } == true
     }
+    val requestedSpread = ReaderPageLocation(chapterIndex, readerSpreadStart(pageIndex, dualPage))
+    val pagedImages = rememberReaderPagedImages(book, textPages, requestedSpread, pageCounts,
+        dualPage, raster, !sourceEbook && settings.readingMode != ReadingMode.SCROLL, textWidth, settings.pdfCrop)
+    val partCount = pagedImages.sources.maxOfOrNull { source ->
+        pagedImages.bitmaps[source]?.getOrNull()?.let { bitmap ->
+            imageParts(bitmap.width, bitmap.height, textWidth, textHeight, settings.pdfCrop.fitWidth)
+        } ?: 1
+    } ?: 1
+    var enterLastPart by remember(book.id) { mutableStateOf<ReaderPageLocation?>(null) }
+    var partIndex by remember(requestedSpread, settings.pdfCrop, viewport, settings.readingMode) {
+        mutableIntStateOf(if (enterLastPart == requestedSpread) Int.MAX_VALUE else 0)
+    }
+    val part = partIndex.coerceIn(0, partCount - 1)
+    LaunchedEffect(requestedSpread) { enterLastPart = null }
+    val landscapePanel = LocalWindowInfo.current.containerSize.run { width > height }
     val windowHeight = LocalWindowInfo.current.containerSize.height
     val halfScreen = with(density) { windowHeight.toDp() / 2f }
 
@@ -626,7 +640,13 @@ internal fun ReaderScreen(
             }
             return
         }
+        if (pagedImages.sources.isNotEmpty() && !pagedImages.isReady(requestedSpread)) return
+        if (part + direction in 0 until partCount) {
+            partIndex = part + direction
+            return
+        }
         val adjacent = readerAdjacentPage(chapterIndex, pageIndex, pageCounts, direction, dualPage)
+        enterLastPart = adjacent?.takeIf { direction < 0 }
         when {
             adjacent != null && adjacent.chapter == chapterIndex -> jumpPage(adjacent.chapter, adjacent.page)
             adjacent != null && direction > 0 -> jumpPage(adjacent.chapter, adjacent.page)
@@ -1030,40 +1050,7 @@ internal fun ReaderScreen(
     BackHandler(enabled = imagePreview != null || ebookImageViewerOpen) {
         if (imagePreview != null) imagePreview = null else ebookController.closeImageViewer()
     }
-    DisposableEffect(view, settings.keepScreenOn) {
-        val previous = view.keepScreenOn
-        view.keepScreenOn = settings.keepScreenOn
-        onDispose { view.keepScreenOn = previous }
-    }
-    DisposableEffect(activity, settings.hideStatusBar) {
-        val controller = activity?.let { WindowCompat.getInsetsController(it.window, it.window.decorView) }
-        if (settings.hideStatusBar) controller?.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
-        else controller?.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
-        controller?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        onDispose { controller?.show(androidx.core.view.WindowInsetsCompat.Type.statusBars()) }
-    }
-    DisposableEffect(activity, settings.nightMode) {
-        val controller = activity?.let { WindowCompat.getInsetsController(it.window, it.window.decorView) }
-        controller?.isAppearanceLightStatusBars = !settings.nightMode
-        controller?.isAppearanceLightNavigationBars = !settings.nightMode
-        onDispose {
-            controller?.isAppearanceLightStatusBars = !latestNightMode
-            controller?.isAppearanceLightNavigationBars = !latestNightMode
-        }
-    }
-    DisposableEffect(activity) {
-        val window = activity?.window
-        val previous = window?.attributes?.screenBrightness
-        window?.let { owner -> owner.attributes = owner.attributes.apply {
-            screenBrightness = if (settings.brightness < 0f) -1f else settings.brightness.coerceIn(0.01f, 1f)
-        } }
-        onDispose { if (window != null && previous != null) window.attributes = window.attributes.apply { screenBrightness = previous } }
-    }
-    LaunchedEffect(activity, settings.brightness) {
-        activity?.window?.let { window -> window.attributes = window.attributes.apply {
-            screenBrightness = if (settings.brightness < 0f) -1f else settings.brightness.coerceIn(.01f, 1f)
-        } }
-    }
+    ReaderWindowEffects(activity, view, settings)
     LaunchedEffect(importedBook.id, importedBook.chapters, nativeSourceCss, documentAttempt) {
         document = null
         documentReadError = null
@@ -1355,13 +1342,13 @@ internal fun ReaderScreen(
             layoutState.restoredGeneration == layoutState.generation && layoutState.key == currentLayoutKey)
             onProgress(chapterIndex, pageIndex, characterOffset, progress, positionImagePath)
     }
-    LaunchedEffect(book.id, document, volumeEvents, settings.volumePaging, settings.readingMode, chapterIndex, pageIndex, textPages, speech) {
+    LaunchedEffect(book.id, document, volumeEvents, part, partCount, settings.volumePaging, settings.readingMode, chapterIndex, pageIndex, textPages, speech) {
         volumeEvents.collect { if (settings.volumePaging) { pauseAutoReading(); move(it) } }
     }
 
     LaunchedEffect(autoReading) { if (autoReading) modeSwitchAnchor = null }
     LaunchedEffect(speechSession.active) { if (speechSession.active) autoReading = false }
-    val autoAtEnd = if (sourceEbook) ebookAtEnd else if (raster) totalPages > 0 && globalPage >= totalPages &&
+    val autoAtEnd = if (part < partCount - 1 || pagedImages.sources.isNotEmpty() && !pagedImages.isReady(requestedSpread)) false else if (sourceEbook) ebookAtEnd else if (raster) totalPages > 0 && globalPage >= totalPages &&
         (settings.readingMode != ReadingMode.SCROLL || !listState.canScrollForward) else atScrollEnd || atPagedEnd
     LaunchedEffect(autoReading, autoAtEnd) { if (autoReading && autoAtEnd) autoReading = false }
     ReaderAutoAdvance(autoReading && !autoPaused && readerForeground && panel == null &&
@@ -1379,10 +1366,7 @@ internal fun ReaderScreen(
     val renderChapters = book.chapters
     val renderStore = chapterStore
     val renderGeneration = layoutState.generation
-    val requestedSpread = ReaderPageLocation(chapterIndex, readerSpreadStart(pageIndex, dualPage))
-    val pagedImages = rememberReaderPagedImages(book, renderPages, requestedSpread, pageCounts,
-        dualPage, raster, !sourceEbook && settings.readingMode != ReadingMode.SCROLL, textWidth, settings.pdfCrop)
-    Box(Modifier.fillMaxSize().background(background).safeDrawingPadding().pointerInput(book.id) {
+    ReaderViewport(Modifier.fillMaxSize().background(background).safeDrawingPadding().pointerInput(book.id) {
         awaitPointerEventScope {
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -1440,7 +1424,7 @@ internal fun ReaderScreen(
                         paperDragDirection = direction
                         val origin = ReaderPageLocation(chapterIndex, readerSpreadStart(pageIndex, dualPage))
                         val target = readerAdjacentPage(origin.chapter, origin.page, pageCounts, direction, dualPage)
-                        if (pagedImages.displayed == origin && target != null && (raster || target.chapter in paginatedChapters) &&
+                        if (part + direction !in 0 until partCount && pagedImages.displayed == origin && target != null && (raster || target.chapter in paginatedChapters) &&
                             pagedImages.isReady(target)) {
                             val current = paperDrag?.takeIf { it.origin == origin && it.target == target && it.direction == direction }
                                 ?: ReaderPaperDrag(origin, target, direction, fraction).also { paperDrag = it }
@@ -1551,7 +1535,7 @@ internal fun ReaderScreen(
                         renderChapters.forEachIndexed { sourceChapter, sourceChapterData ->
                         if (raster) itemsIndexed(sourceChapterData.pages, key = { index, _ -> "$sourceChapter:$index" }) { index, source ->
                             val color = annotations.lastOrNull { it.bookId == book.id && it.chapterIndex == sourceChapter && it.pageIndex == index && it.kind != AnnotationKind.BOOKMARK && it.color != null }?.color?.let(::Color)
-                            ReaderImagePage(source, textWidth, false, foreground,
+                            ReaderImagePage(source, textWidth, false, foreground, viewportHeight = textHeight,
                                 onTap = { tapImage(sourceChapter, index) }, onLongPress = { imageSelection(sourceChapter, index) }, markColor = color,
                                 onPageTap = { x, y -> tapImage(sourceChapter, index, x = x, y = y) }, pdfCrop = settings.pdfCrop,
                                 modifier = Modifier.testTag("reader_image_${sourceChapter}_$index"),
@@ -1579,7 +1563,7 @@ internal fun ReaderScreen(
                             if (page.imageIndex >= 0) {
                                 val image = sourceChapterData.inlineImages[page.imageIndex]
                                 val color = annotations.lastOrNull { it.bookId == book.id && it.chapterIndex == sourceChapter && it.imagePath == image.path && it.characterOffset == page.start && it.kind != AnnotationKind.BOOKMARK }?.color?.let(::Color)
-                                ReaderImagePage(PageSource(image.path), textWidth, false, foreground,
+                                ReaderImagePage(PageSource(image.path), textWidth, false, foreground, viewportHeight = textHeight,
                                     onTap = { tapImage(sourceChapter, index, page.start, image.path) }, onLongPress = { inlineImageSelection(sourceChapter, index, page) }, markColor = color,
                                     onPageTap = { x, y -> tapImage(sourceChapter, index, page.start, image.path, x, y) },
                                     modifier = Modifier.then(imageTapObserver).testTag("reader_inline_image_${sourceChapter}_${page.imageIndex}"), description = "正文插图", einkMode = einkMode, pdfCrop = settings.pdfCrop,
@@ -1630,7 +1614,7 @@ internal fun ReaderScreen(
                                 modifier = Modifier.padding(readerContentPadding(settings)).testTag("reader_image_${sourceChapter}_$sourcePage"),
                                 speechOffset = pdfSpeechOffset(sourceChapter, sourcePage), speechText = renderDocument.pageText.getOrNull(sourceChapter)?.getOrNull(sourcePage).orEmpty(),
                                 einkMode = einkMode, onImagePreview = if (interactive) ::previewImage else null,
-                                preparedBitmap = pagedImages.bitmaps[source], managedBitmap = true)
+                                part = if (visualSpread == requestedSpread) part else 0, preparedBitmap = pagedImages.bitmaps[source], managedBitmap = true)
                         } else renderPages.getOrNull(sourceChapter)?.getOrNull(sourcePage)?.let { page ->
                             if (page.imageIndex >= 0) {
                                 val image = renderChapters[sourceChapter].inlineImages[page.imageIndex]
@@ -1642,7 +1626,7 @@ internal fun ReaderScreen(
                                     modifier = Modifier.padding(readerContentPadding(settings)).then(imageTapObserver)
                                         .testTag("reader_inline_image_${sourceChapter}_${page.imageIndex}"), description = "正文插图", einkMode = einkMode, pdfCrop = settings.pdfCrop,
                                     onImagePreview = if (interactive) ::previewImage else null,
-                                    preparedBitmap = pagedImages.bitmaps[PageSource(image.path)], managedBitmap = true)
+                                    part = if (visualSpread == requestedSpread) part else 0, preparedBitmap = pagedImages.bitmaps[PageSource(image.path)], managedBitmap = true)
                             } else ReaderSelectableText(rememberReaderAnnotatedPage(sourceText, page, book.id, sourceChapter, annotations, highlightQuery,
                                 colors.primaryContainer, settings.nightMode, renderDocument.sourceStyles.getOrNull(sourceChapter), textStyle, spokenRange(sourceChapter),
                                 renderChapters.getOrNull(sourceChapter)?.sourceFootnotes.orEmpty(), dialogueColor, selectedPassage), textStyle, sourceChapter, sourcePage, page.start, selectionReset,
@@ -1666,7 +1650,7 @@ internal fun ReaderScreen(
         }
         if (!chromeVisible && !showTextSave) ReaderStatus(settings, chapterTitle, muted, currentBookmarks.isNotEmpty())
         if (!chromeVisible) Text("${(progress * 100).toInt()}%  ·  " + if (directScroll && !sourceEbook) scrollPageProgress!!.label else
-            "本章 $visiblePageEnd / $chapterPageCount 页",
+            "本章 $visiblePageEnd / $chapterPageCount 页" + if (partCount > 1) " · 图内 ${part + 1}/$partCount" else "",
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 8.dp).testTag("reader_page_progress"), fontSize = 11.sp, color = muted)
         if (chromeVisible || showTextSave) {
             Surface(color = colors.surface.copy(alpha = 0.97f), contentColor = colors.onSurface,
@@ -1815,7 +1799,7 @@ internal fun ReaderScreen(
                             jump(segment.chapter, if (raster) segment.page else locatePage(segment.chapter, offset), offset, fromSpeech = true)
                         }
                         followPagePrompt = false
-                    }) { Text("返回原位置") }
+                    }) { Text(if (settings.ttsFollowPage) "返回原位置" else "回到朗读点") }
                 }
             }
         }
@@ -1859,7 +1843,8 @@ internal fun ReaderScreen(
         }
         if (panel == ReaderPanel.INTERFACE || panel == ReaderPanel.SETTINGS || panel == ReaderPanel.FONTS) {
             Surface(color = colors.surface, shadowElevation = 4.dp,
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = halfScreen).testTag("reader_settings_sheet")) {
+                modifier = (if (landscapePanel) Modifier.align(Alignment.CenterEnd).fillMaxWidth(.5f).fillMaxHeight()
+                    else Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = halfScreen)).testTag("reader_settings_sheet")) {
                 if (panel != ReaderPanel.SETTINGS) ReaderCompactSettings(requestedSettings, raster, onSettings,
                     onImportFont, onImportBackground, onFonts = { panel = ReaderPanel.FONTS },
                     sourceCssAvailable = !raster && book.format in setOf(BookFormat.EPUB, BookFormat.MOBI), pdf = book.format == BookFormat.PDF)
@@ -1938,13 +1923,24 @@ internal fun ReaderScreen(
                 }
             }
         }
-        ReaderPanel.ANNOTATIONS -> ModalBottomSheet(onDismissRequest = { panel = null },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.surface) {
-            ReaderDialogAppearance(settings)
-            ReaderAnnotationsPanel(book, raster, annotations, annotationKind, { annotationKind = it },
-                annotationQuery, { annotationQuery = it }, onJump = { item ->
-                    jump(item.chapterIndex, item.pageIndex, item.characterOffset, item.imagePath); panel = null
-                }, onDelete = onDeleteAnnotation)
+        ReaderPanel.ANNOTATIONS -> {
+            val notes: @Composable () -> Unit = {
+                ReaderDialogAppearance(settings)
+                ReaderAnnotationsPanel(book, raster, annotations, annotationKind, { annotationKind = it },
+                    annotationQuery, { annotationQuery = it }, onJump = { item ->
+                        jump(item.chapterIndex, item.pageIndex, item.characterOffset, item.imagePath); panel = null
+                    }, onDelete = onDeleteAnnotation)
+            }
+            if (landscapePanel) androidx.compose.ui.window.Dialog(onDismissRequest = { panel = null },
+                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+                Row(Modifier.fillMaxSize()) {
+                    Spacer(Modifier.weight(1f).fillMaxHeight().clickable { panel = null })
+                    Surface(Modifier.weight(1f).fillMaxHeight(), color = colors.surface) {
+                        Column { notes() }
+                    }
+                }
+            } else ModalBottomSheet(onDismissRequest = { panel = null },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.surface) { notes() }
         }
         ReaderPanel.INTERFACE, ReaderPanel.SETTINGS, null -> Unit
     }
@@ -2036,4 +2032,48 @@ private fun readerAnnotatedPage(text: String, page: ReaderTextPage, bookId: Stri
         if (end > start) result.addStyle(SpanStyle(background = selectionColor), start, end)
     }
     return result.toAnnotatedString()
+}
+
+@Composable
+private fun ReaderWindowEffects(activity: Activity?, view: android.view.View, settings: ReaderSettings) {
+    val latestNightMode by rememberUpdatedState(settings.nightMode)
+    DisposableEffect(view, settings.keepScreenOn) {
+        val previous = view.keepScreenOn
+        view.keepScreenOn = settings.keepScreenOn
+        onDispose { view.keepScreenOn = previous }
+    }
+    DisposableEffect(activity, settings.hideStatusBar) {
+        val controller = activity?.let { WindowCompat.getInsetsController(it.window, it.window.decorView) }
+        if (settings.hideStatusBar) controller?.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+        else controller?.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+        controller?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        onDispose { controller?.show(androidx.core.view.WindowInsetsCompat.Type.statusBars()) }
+    }
+    DisposableEffect(activity, settings.nightMode) {
+        val controller = activity?.let { WindowCompat.getInsetsController(it.window, it.window.decorView) }
+        controller?.isAppearanceLightStatusBars = !settings.nightMode
+        controller?.isAppearanceLightNavigationBars = !settings.nightMode
+        onDispose {
+            controller?.isAppearanceLightStatusBars = !latestNightMode
+            controller?.isAppearanceLightNavigationBars = !latestNightMode
+        }
+    }
+    DisposableEffect(activity) {
+        val window = activity?.window
+        val previous = window?.attributes?.screenBrightness
+        window?.let { owner -> owner.attributes = owner.attributes.apply {
+            screenBrightness = if (settings.brightness < 0f) -1f else settings.brightness.coerceIn(0.01f, 1f)
+        } }
+        onDispose { if (window != null && previous != null) window.attributes = window.attributes.apply { screenBrightness = previous } }
+    }
+    LaunchedEffect(activity, settings.brightness) {
+        activity?.window?.let { window -> window.attributes = window.attributes.apply {
+            screenBrightness = if (settings.brightness < 0f) -1f else settings.brightness.coerceIn(.01f, 1f)
+        } }
+    }
+}
+
+@Composable
+private fun ReaderViewport(modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
+    Box(modifier, content = content)
 }

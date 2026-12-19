@@ -38,6 +38,8 @@ private const val PixelIconGrid = 16
 @Composable
 internal fun AppIcon(imageVector: ImageVector, contentDescription: String?, modifier: Modifier = Modifier,
                      tint: Color = LocalContentColor.current) {
+    if (LocalAppThemeStyle.current == AppThemeStyle.INK && !LocalAppEinkMode.current &&
+        inkGlyph(imageVector.name.substringAfterLast('.'), contentDescription, modifier, tint)) return
     if (LocalAppThemeStyle.current != AppThemeStyle.PIXEL) {
         MaterialIcon(if (LocalAppThemeStyle.current == AppThemeStyle.XINGCAI && imageVector.name.substringAfterLast('.') !in
             setOf("Cloud", "CloudDone", "CloudDownload", "CloudUpload", "CloudSync")) xingcaiIcon(imageVector) else imageVector,

@@ -43,7 +43,7 @@ internal class LocalSourceChanges(private val context: Context) {
         if (sources.isEmpty()) return
         // A completed copy remains a valid import even if its temporary source has disappeared.
         val metadata = if (digest == null) runCatching { identity(sources) }.getOrNull() else null
-        preferences.edit().remove(book.id).remove(book.id + ":text").remove(book.id + ":key")
+        preferences.edit().remove(book.id + ":verified").remove(book.id + ":checked").remove(book.id).remove(book.id + ":text").remove(book.id + ":key")
             .remove(book.id + ":identity").apply {
                 if (metadata != null) putString(book.id + ":identity", metadata)
                 if (digest != null) putString(book.id, digest)
@@ -53,13 +53,30 @@ internal class LocalSourceChanges(private val context: Context) {
     fun accepted(book: Book, check: () -> Unit = {}) {
         imported(book, fingerprint(sourcePaths(book), check))
     }
-    fun changed(book: Book, check: () -> Unit = {}): Boolean {
+    fun changed(book: Book, incremental: Boolean = false, check: () -> Unit = {}): Boolean {
         if (book.cloudOnly || book.isDemo) return false
         val sources = sourcePaths(book)
         if (sources.isEmpty()) return false
+        val stamp = if (incremental) sources.joinToString("\n") { source ->
+            check()
+            val value = documentSourceIdentity(context, source)
+            val time = value.substringAfterLast(':').toLongOrNull() ?: 0L
+            if (time <= 0 || System.currentTimeMillis() - time < 3000 ||
+                value.substringBeforeLast(':').substringAfterLast(':') == "-1") return@joinToString ""
+            value
+        }.takeIf { it.isNotEmpty() && !it.startsWith("\n") && !it.endsWith("\n") && "\n\n" !in it } else null
+        val key = book.id + ":verified"
+        val checked = book.id + ":checked"
+        if (stamp != null && stamp == preferences.getString(key, null) &&
+            System.currentTimeMillis() - preferences.getLong(checked, 0) in 0L..3_600_000L) return false
+        preferences.edit().remove(key).apply()
         val current = fingerprint(sources, check)
         if (!preferences.contains(book.id + ":key"))
-            preferences.getString(book.id, null)?.let { return current != it }
+            preferences.getString(book.id, null)?.let { baseline ->
+                if (current == baseline && stamp != null)
+                    preferences.edit().putString(key, stamp).putLong(checked, System.currentTimeMillis()).apply()
+                return current != baseline
+            }
         val source = sources.singleOrNull()
         val privateCopy = book.sourcePath?.takeIf { source != null }?.let(::documentFile)?.takeIf {
             it.isFile && it.canonicalFile != source?.let(::documentFile)?.canonicalFile

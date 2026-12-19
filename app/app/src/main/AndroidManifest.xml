@@ -22,6 +22,7 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
         android:icon="@drawable/ic_launcher"
+        android:roundIcon="@drawable/ic_launcher"
         android:label="E阅"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"

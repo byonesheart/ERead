@@ -66,6 +66,21 @@ class ReadingPositionsRobolectricTest {
         assertEquals(13, LibraryRepository(context(files)).load().books.single().characterOffset)
     }
 
+    @Test fun switchingBooksPreservesBothPositionsButWritesOnlyActiveBook() = withRepository { repository, files ->
+        val one = book()
+        val two = one.copy(id = "second")
+        val initial = LibraryState(books = listOf(one, two))
+        repository.save(initial)
+        val moved = one.copy(characterOffset = 73)
+        repository.savePositions(initial.copy(books = listOf(moved, two)))
+        val next = initial.copy(books = listOf(moved, two.copy(characterOffset = 42)))
+        repository.savePositions(next)
+        val batch = JSONObject(File(files, "reading_positions.json").readText()).getJSONArray("books")
+        assertEquals(1, batch.length())
+        assertEquals(two.id, batch.getJSONObject(0).getString("id"))
+        assertEquals(next, LibraryRepository(context(files)).load())
+    }
+
     private fun book() = Book(id = "position-book", title = "位置", format = BookFormat.TXT,
         mode = LibraryMode.NOVEL, chapters = listOf(Chapter(title = "第一章")))
 

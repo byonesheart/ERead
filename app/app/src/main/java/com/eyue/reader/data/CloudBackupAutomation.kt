@@ -51,7 +51,7 @@ internal fun cloudBackupBooks(state: LibraryState): List<Book> =
 internal fun cloudBackupHistoryState(state: LibraryState, backupAt: (String) -> Long): LibraryState =
     state.copy(books = state.books.map { book ->
         val time = backupAt(book.id)
-        if (time > 0) book.copy(cloudEnabled = true, cloudBackupAt = maxOf(time, book.cloudBackupAt)) else book
+        if (time > 0 && (!book.cloudEnabled || book.cloudBackupAt < time)) book.copy(cloudEnabled = true, cloudBackupAt = maxOf(time, book.cloudBackupAt)) else book
     })
 
 internal class CloudBackupHistory(context: Context) {
@@ -151,10 +151,13 @@ internal object CloudBackupAutomation {
         if (!enabled || changed) manager.cancelUniqueWork(CHANGE)
     }
 
-    fun foreground(context: Context, state: LibraryState, configured: Boolean): androidx.work.Operation? {
+    fun foreground(context: Context, state: LibraryState, configured: Boolean, candidates: Set<String>? = null): androidx.work.Operation? {
         if (!configured || cloudBackupBooks(state).isEmpty()) return null
+        // Keep well below WorkManager's input limit. Very large batches use the full worker check.
+        val ids = candidates?.takeIf { it.size <= 80 && it.all { id -> id.length <= 48 && id.all { ch -> ch.code < 128 } } }
         return WorkManager.getInstance(context).enqueueUniqueWork(CHANGE, ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<CloudBackupWorker>()
+                .setInputData(if (ids != null) workDataOf("candidates" to ids.toTypedArray()) else workDataOf())
                 .setConstraints(automaticConstraints(state.cloudAutoBackupMetered)).build())
     }
 
@@ -163,6 +166,7 @@ internal object CloudBackupAutomation {
         // A running check may have already read the old position. Queue a follow-up, without cancelling its upload.
         return WorkManager.getInstance(context).enqueueUniqueWork(CHANGE, ExistingWorkPolicy.APPEND_OR_REPLACE,
             OneTimeWorkRequestBuilder<CloudBackupWorker>()
+                .setInputData(workDataOf("closedBook" to bookId))
                 .setConstraints(automaticConstraints(state.cloudAutoBackupMetered)).build())
     }
 
@@ -274,7 +278,18 @@ class CloudBackupWorker(context: Context, parameters: WorkerParameters) : Corout
             if (!meteredAllowed && (applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).isActiveNetworkMetered)
                 return@withContext Result.retry()
             if (manualBookId == null) history.error(null)
-            for (book in books) uploadBook(service, repository, history, account, book.id)
+            val candidates = inputData.getStringArray("candidates")?.toSet()
+            val closedBook = inputData.getString("closedBook")
+            for (book in books) {
+                if (closedBook != null && closedBook != book.id || candidates != null && book.id !in candidates) continue
+                if (manualBookId == null) {
+                    val work = currentCoroutineContext()
+                    ImportWorkPriority.checkpoint { work.ensureActive() }
+                    if (history.automaticPaused(account, book.id) ||
+                        CloudBookFingerprint(repository, state, book).matches(book, history.digest(account, book.id))) continue
+                }
+                uploadBook(service, repository, history, account, book.id)
+            }
             Result.success()
         } catch (error: CancellationException) { throw error }
           catch (error: Exception) {

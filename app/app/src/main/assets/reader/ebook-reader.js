@@ -270,6 +270,7 @@
         return Math.max(1, Math.ceil((size - 1) / pageStride()));
     }
     function fitPageBoundary() {
+        pageViewports.clear(); rangeGeometry.clear();
         pageBoundary.style.display = 'none';
         if (config.mode === 'SCROLL') return;
         const horizontal = pageHorizontal(), stride = pageStride();
@@ -380,6 +381,15 @@
     function imageBounds(image) {
         const target = imageCropTarget(image.node), crop = imageCrops.get(target);
         if (!crop) return image.node.getBoundingClientRect();
+        if (crop.parts) {
+            const first = crop.frame.getBoundingClientRect();
+            if (visible(first)) return first;
+            for (const part of crop.parts) {
+                const bounds = part.getBoundingClientRect();
+                if (visible(bounds)) return bounds;
+            }
+            return first;
+        }
         const frame = crop.frame.getBoundingClientRect();
         if (target === image.node) return frame;
         const rect = image.node.getBoundingClientRect();
@@ -393,6 +403,7 @@
             if (style === null) node.removeAttribute('style'); else node.setAttribute('style', style);
         }
         imageCrops.forEach((state, node) => {
+            if (state.parts) state.parts.forEach(part => part.remove());
             if (state.created) state.frame.replaceWith(node); else restore(state.frame, state.frameStyle);
             restore(node, state.style);
         });
@@ -401,7 +412,10 @@
         if (!crop || !crop.enabled) return;
         const margin = key => Number.isFinite(Number(crop[key])) ? Math.max(0, Math.min(.4, Number(crop[key]))) : 0;
         const left = margin('left'), right = margin('right'), top = margin('top'), bottom = margin('bottom');
-        if (!(left || right || top || bottom)) return;
+        const split = typeof crop.fitWidth === 'boolean' && !config.vertical;
+        const cropping = left || right || top || bottom;
+        if (!cropping && !split) return;
+        const maxWidth = Math.max(32, innerWidth / (pageHorizontal() && config.dual ? 2 : 1) - config.left - config.right);
         const widthRatio = 1 - left - right, heightRatio = 1 - top - bottom;
         const maxHeight = Math.max(32, viewBounds().height - config.top - config.bottom);
         // Measure the original layout in one batch before writing any crop frames.
@@ -410,6 +424,12 @@
             const rect = node.getBoundingClientRect(), style = getComputedStyle(node);
             const height = node.naturalWidth > 0 ? rect.width * node.naturalHeight / node.naturalWidth : rect.height;
             if (!(rect.width > 0 && height > 0)) return null;
+            // Leave small decorations, inline art and publisher floats alone.
+            const host = node.parentElement;
+            const standalone = split && node.naturalWidth && host.children.length === 1 &&
+                !host.textContent.trim() && (host.hasAttribute('data-eread-image-page') ||
+                    (rect.width >= maxWidth * .8 && height >= maxHeight * .65 && style.float === 'none'));
+            if (!cropping && !standalone) return null;
             const scale = Math.min(1 / widthRatio, maxHeight / (height * heightRatio));
             const picture = node.parentElement.tagName === 'PICTURE' ? node.parentElement : null;
             const properties = Object.fromEntries(['margin-left', 'margin-right', 'margin-top', 'margin-bottom', 'float',
@@ -417,9 +437,40 @@
             properties.display = style.display === 'block' ? 'block' : 'inline-block';
             properties.position = style.position === 'static' ? 'relative' : style.position;
             if (style.position !== 'static') ['top', 'right', 'bottom', 'left'].forEach(key => properties[key] = style.getPropertyValue(key));
+            if (standalone && host.tagName !== 'PICTURE' && host !== document.body) {
+                const scroll = config.mode === 'SCROLL';
+                const w = node.naturalWidth * widthRatio, h = node.naturalHeight * heightRatio;
+                const zoom = scroll ? (crop.fitWidth ? maxWidth / w : Math.min(maxWidth / w, maxHeight / h)) :
+                    Math.min(crop.fitWidth ? maxWidth / w : maxHeight / h, 128 * maxWidth / w, 128 * maxHeight / h);
+                return {node, host, width:w * zoom, height:h * zoom, scroll};
+            }
             return {node, picture, properties, width:rect.width * scale, height:height * scale};
         }).filter(Boolean);
         layout.forEach(item => {
+            if (item.host) {
+                const {node,host,width,height,scroll} = item;
+                const parts = [], fw = maxWidth, fh = scroll ? height : maxHeight;
+                const count = Math.ceil(Math.max(1, width / fw - .00001, height / fh - .00001));
+                imageCrops.set(node, {frame:host, parts, style:node.getAttribute('style'), frameStyle:host.getAttribute('style')});
+                let last = host;
+                for (let i = 0; i < count; i++) {
+                    const frame = i ? document.createElement('div') : host;
+                    const image = i ? node.cloneNode(false) : node;
+                    if (i) {
+                        image.removeAttribute('id');
+                        frame.dataset.ereadImagePage = 'fit';
+                        frame.appendChild(image); last.after(frame); last = frame; parts.push(frame);
+                    }
+                    const set = (el, props) => Object.entries(props).forEach(([k,v]) => el.style.setProperty(k,v,'important'));
+                    set(frame, {position:'relative',display:'block',margin:'0',padding:'0',overflow:'hidden',
+                        width:fw+'px',height:fh+'px','max-height':'none','break-inside':'avoid','text-indent':'0'});
+                    const offset = (extent, space) => extent <= space ? (space-extent)/2 : -Math.min(i*space,extent-space);
+                    set(image, {position:'absolute',width:width/widthRatio+'px',height:height/heightRatio+'px',
+                        top:offset(height,fh)-height*top/heightRatio+'px',left:offset(width,fw)-width*left/widthRatio+'px',
+                        right:'auto',bottom:'auto',margin:'0',padding:'0','max-height':'none','max-width':'none'});
+                }
+                return;
+            }
             const node = item.node, frame = item.picture || document.createElement('span');
             imageCrops.set(node, {frame, created:!item.picture, style:node.getAttribute('style'), frameStyle:frame.getAttribute('style')});
             if (!item.picture) { node.before(frame); frame.appendChild(node); frame.dataset.ereadImageCrop = '1'; }
@@ -487,7 +538,20 @@
             end ? offset : Math.min(canonical.length, offset + 1)).getClientRects()).some(visible)) return null;
         return offset;
     }
+    const pageViewports = new Map();
     function viewport() {
+        // Stable page geometry is reused only after animation and selection settle.
+        const key = config.mode !== 'SCROLL' && !continuousHost && !pageAnimation && !pageTransition &&
+            getSelection().isCollapsed && !resourceLayoutPending ? [scrollX,scrollY,innerWidth,innerHeight,pageIndex(),contentPages].join(':') : null;
+        if (key && pageViewports.has(key)) return {...pageViewports.get(key), scrolling:manual};
+        const result = measureViewport();
+        if (key) {
+            if (pageViewports.size >= 12) pageViewports.delete(pageViewports.keys().next().value);
+            pageViewports.set(key, result);
+        }
+        return result;
+    }
+    function measureViewport() {
         const points = [], shownImages = [], nodes = new Set();
         if (!continuousHost) visibleTextParents.forEach(parent => textByParent.get(parent).forEach(node => nodes.add(node)));
         // A bounded sample of the visible viewport, never a scan of every page or glyph.
@@ -502,8 +566,8 @@
                 const offset = canonicalPoint(point.node, point.offset, end);
                 if (offset === null) continue;
                 nodes.add(domPoint(offset, end).node);
-                if (Array.from(rangeFor(end ? Math.max(0, offset - 1) : offset,
-                    end ? offset : Math.min(canonical.length, offset + 1)).getClientRects()).some(visible)) points.push(offset);
+                if (rectsFor(end ? Math.max(0, offset - 1) : offset,
+                    end ? offset : Math.min(canonical.length, offset + 1)).length) points.push(offset);
             }
         }
         // Sampling discovers nearby text nodes; their actual line boxes fill gaps
@@ -571,7 +635,7 @@
     }
     function refreshResourceLayout() {
         const page = pageIndex();
-        rangeGeometry.clear();
+        pageViewports.clear(); rangeGeometry.clear();
         applyImageCrop();
         if (continuousHost) { measureChapter(); report(true); return; }
         fitPageBoundary();
@@ -650,7 +714,11 @@
             const maximum = Math.max(0, document.documentElement.scrollHeight - innerHeight);
             const target = Math.max(0, Math.min(maximum, scrollY + direction * innerHeight * .85));
             if ((direction > 0 && scrollY >= maximum - 1) || (direction < 0 && scrollY <= 1)) send('chapterStep', {direction: direction});
-            else scrollTo(0, target);
+            else {
+                scrollTo(0, target);
+                // A single programmatic step can fall inside the scroll report throttle.
+                if (!user) requestAnimationFrame(() => report(true));
+            }
             if (user) endManual();
             return;
         }
@@ -833,7 +901,7 @@
             else loadedFonts.delete(key);
         }
         if (config.paperImage) { const paper = new Image(); paper.src = config.paperImage; }
-        rangeGeometry.clear();
+        pageViewports.clear(); rangeGeometry.clear();
         const horizontal = pageHorizontal(), scrolling = config.mode === 'SCROLL', vertical = !!config.vertical;
         const column = innerWidth / (config.dual && horizontal ? 2 : 1);
         const width = Math.max(32, column - config.left - config.right);
@@ -1153,7 +1221,7 @@
             characters.push(point.source); mapped.push({entry:point.entry, start:start, end:Math.max(start, end)});
             entry.canonical.push(point.source); entry.display.push(start);
         });
-        rangeGeometry.clear();
+        pageViewports.clear(); rangeGeometry.clear();
         if (started && !rebuilding) {
             if (changed) {
                 fitPageBoundary(); measureChapter();

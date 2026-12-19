@@ -320,7 +320,7 @@ fun EReadApp(vm: ReaderViewModel, volumeEvents: Flow<Int>, updateSession: AppUpd
                             },
                             label = { Text(entry.first, fontSize = 11.sp) },
                             colors = NavigationBarItemDefaults.colors(selectedIconColor = Olive,
-                                selectedTextColor = Olive, indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                                selectedTextColor = Olive, indicatorColor = if (state.appTheme == AppThemeStyle.INK) Color.Transparent else MaterialTheme.colorScheme.secondaryContainer,
                                 unselectedIconColor = Muted, unselectedTextColor = Muted))
                     }
                 }

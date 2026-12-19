@@ -76,6 +76,7 @@ internal class CloudDirtyBookIndex(private val repository: LibraryRepository,
     private var annotationSource: List<Annotation>? = null
     private var annotations: Map<String, List<Annotation>> = emptyMap()
 
+    @Synchronized
     fun dirtyBookIds(state: LibraryState, account: String, history: CloudBackupHistory,
                      refreshFiles: Boolean = false, check: () -> Unit = {}): Set<String> {
         if (annotationSource !== state.annotations) {

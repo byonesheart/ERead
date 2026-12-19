@@ -156,6 +156,9 @@ class ReaderCompactSettingsRobolectricTest {
         compose.onNodeWithTag("reader_pdf_crop_enabled").assertDoesNotExist()
         setting("图片左侧裁边 增大").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(.01f, settings.pdfCrop.left, .0001f) }
+        compose.onNodeWithText("屏幕长度").assertIsNotSelected().performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithText("屏幕宽度").assertIsNotSelected()
+        compose.runOnIdle { assertTrue(!settings.pdfCrop.fitWidth) }
         compose.onNodeWithTag("reader_reset_图片／PDF 裁边").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(com.eyue.reader.data.PdfCrop(), settings.pdfCrop) }
         compose.runOnIdle { assertTrue(settings.pdfCrop.enabled) }

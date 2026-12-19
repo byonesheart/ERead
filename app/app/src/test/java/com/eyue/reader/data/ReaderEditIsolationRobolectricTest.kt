@@ -336,7 +336,7 @@ class ReaderEditIsolationRobolectricTest {
         assertFalse(vm.textEditBusy)
         vm.message = null
         vm.uploadCloudBook(book(second.id))
-        assertEquals("请先配置 WebDAV 网盘", vm.message)
+        assertEquals("请先配置云端备份", vm.message)
 
         release.complete(Unit)
         await { vm.editingBookIds.isEmpty() && vm.hasBookDraft(first.id) }

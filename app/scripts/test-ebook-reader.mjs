@@ -100,6 +100,8 @@ async function open(config = {}, options = {}) {
       return route.fulfill({ contentType: 'text/html; charset=utf-8', body: secured });
     }
     if (url.pathname.endsWith('/publisher.css')) return route.fulfill({ contentType: 'text/css', body: await fs.readFile(path.join(fixtureDir, 'publisher.css')) });
+    if (url.pathname.endsWith('/strip.svg')) return route.fulfill({contentType:'image/svg+xml',
+      body:'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="550"><rect width="100" height="550" fill="red"/></svg>'});
     if (url.pathname.endsWith('/illustration.svg')) return route.fulfill({ contentType: 'image/svg+xml', body: await fs.readFile(path.join(fixtureDir, 'illustration.svg')) });
     if (url.pathname === '/reader-font' && ['reader_song.otf', 'reader_hei.otf'].includes(url.searchParams.get('font')))
       return route.fulfill({ contentType: 'font/otf', body: await fs.readFile(path.join(scriptDir, '../app/src/main/res/font', url.searchParams.get('font'))) });
@@ -118,7 +120,7 @@ async function open(config = {}, options = {}) {
   await page.goto(options.source?.baseUrl || 'https://eread.local/book/archive/chapter.html');
   await page.evaluate(options => { window.readerInitOptions = options; return window.ERead.init(options); }, {
     canonical: options.source?.canonicalText ?? canonical, config: { ...baseConfig, ...config },
-    decorations: { annotations: [], search: '', spokenStart: -1, spokenEnd: -1 },
+    decorations: { annotations: [], search: '', spokenStart: -1, spokenEnd: -1, selectionStart: -1, selectionEnd: -1 },
     images: options.source?.images || [{ offset: canonical.indexOf('图片前的内容。') + '图片前的内容。'.length, path: imageIdentity }],
     noteTargets: options.source ? Object.keys(options.source.noteTargets) : ['#note-1'],
     initialNavigation: options.initialNavigation
@@ -647,6 +649,23 @@ try {
     return { state, imageState, overlayCount: overlay.length };
   });
 
+  await test('fit-width-long-strip-turn-and-reset', async () => {
+    const source = {baseUrl:'https://eread.local/book/archive/strip.html',canonicalText:'',
+      html:'<html><head><style>figure{margin:0;break-before:column;break-after:column}</style></head><body><figure><img src="strip.svg"></figure></body></html>',
+      images:[{offset:0,path:imageIdentity}],noteTargets:{}};
+    await open({mode:'PAGED',imageCrop:{enabled:true,fitWidth:true}}, {source});
+    const first = await viewport();
+    assert.equal(first.pages,3);
+    await command({type:'move',direction:1});
+    const second = await viewport();
+    assert.equal(second.page,1);
+    assert.ok(second.images.includes(imageIdentity));
+    await command({type:'move',direction:-1});
+    assert.equal((await viewport()).page,0);
+    await open({mode:'PAGED',imageCrop:{enabled:true,fitWidth:false}}, {source});
+    assert.equal((await viewport()).pages,1);
+  });
+
   await test('long-image-page-stays-fitted-and-backward-turn-survives-late-resources', async () => {
     const source = {baseUrl:'https://eread.local/book/archive/long-image.html',canonicalText:lines.join('\n\n'),
       html:`<html><head><style>figure{display:flex;align-items:center;height:110vh;margin:0;break-before:column;break-after:column}
@@ -818,12 +837,12 @@ try {
     return { initial, final: await viewport() };
   });
 
-  await test('manual-paging-events', async () => {
+  await test('programmatic-paging-does-not-interrupt-narration', async () => {
     await open({ mode: 'PAGED' });
     await command({ type: 'move', direction: 1 });
-    await page.waitForFunction(() => window.events.some(event => event.type === 'manualEnd'));
+    assert.equal((await viewport()).page, 1);
     const events = await page.evaluate(() => window.events.filter(event => event.type === 'manualStart' || event.type === 'manualEnd'));
-    assert.deepEqual(events.map(event => event.type), ['manualStart', 'manualEnd']);
+    assert.deepEqual(events, []);
     await command({ type: 'navigate', lastPage: true }); await command({ type: 'move', direction: 1 });
     const last = await page.evaluate(() => window.events.findLast(event => event.type === 'chapterStep'));
     assert.equal(last.direction, 1);
@@ -850,9 +869,11 @@ try {
     for (const x of [280, 220, 160, 80]) await touch(session, 'touchMove', x, 380);
     await touch(session, 'touchEnd', 80, 380);
     await page.waitForFunction(() => window.events.some(event => event.type === 'manualEnd'));
+    // The gesture ends before the compositor settles the page.
+    await page.waitForFunction(() => window.events.some(event => event.type === 'viewport' && event.page === 1), null, { timeout: 2000 });
     const paged = await viewport(); assert.equal(paged.page, 1);
     const pagedEvents = await page.evaluate(() => window.events.map(event => event.type));
-    assert.ok(pagedEvents.includes('manualStart') && pagedEvents.includes('manualEnd'));
+    assert.deepEqual(pagedEvents.filter(type => type === 'manualStart' || type === 'manualEnd'), ['manualStart', 'manualEnd']);
 
     await open(); session = await page.context().newCDPSession(page);
     await touch(session, 'touchStart', 200, 650);
@@ -1318,8 +1339,10 @@ try {
       const final = await viewport();
       assert.equal(final.offset, initial.offset, 'Restoring identical typography must restore the same page without drift');
       const metrics = await page.evaluate(() => { const s = getComputedStyle(document.getElementById('paragraph-23'));
-        return {line:parseFloat(s.lineHeight), tracking:parseFloat(s.letterSpacing), indent:parseFloat(s.textIndent)}; });
-      assert.equal(metrics.line, baseConfig.lineHeight); assert.equal(metrics.tracking, baseConfig.letterSpacing);
+        return {size:parseFloat(s.fontSize), line:parseFloat(s.lineHeight), tracking:parseFloat(s.letterSpacing), indent:parseFloat(s.textIndent)}; });
+      // Publisher CSS may retain a different font size. Leading follows the configured ratio.
+      assert.equal(metrics.line, Number((metrics.size * baseConfig.lineHeight / baseConfig.fontSize).toFixed(2)));
+      assert.equal(metrics.tracking, baseConfig.letterSpacing);
       assert.ok(metrics.indent > 0);
       evidence.push({authorCss, initial:initial.offset, final:final.offset, metrics});
     }

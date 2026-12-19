@@ -260,6 +260,47 @@ class ReaderScreenStartupRobolectricTest {
         assertTrue("Save progress must fit within the phone width", progress.right <= bounds.right)
     }
 
+    @Test fun longImageStepsInsideThePageBeforeTurningAndReturnsAtTheBottom() {
+        val image = File(root, "strip.png")
+        val bitmap = Bitmap.createBitmap(100, 720, Bitmap.Config.ARGB_8888)
+        try {
+            image.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        } finally { bitmap.recycle() }
+        val book = Book(title = "长图", format = BookFormat.IMAGES, mode = LibraryMode.COMIC,
+            chapters = listOf(Chapter(title = "图", pages = List(2) { PageSource(image.absolutePath) })))
+        val keys = MutableSharedFlow<Int>(extraBufferCapacity = 8)
+        showReader(book, ReadingMode.PAGED, { SilentSpeech() },
+            initialSettings = ReaderSettings(volumePaging = true), keyEvents = keys)
+        fun footer() = compose.onNodeWithTag("reader_page_progress").fetchSemanticsNode()
+            .config[SemanticsProperties.Text].first().text
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("图内 1/", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        val count = footer().substringAfterLast('/').toInt()
+        assertTrue(count > 1)
+        for (part in 2..count) {
+            compose.runOnIdle { keys.tryEmit(1) }
+            compose.waitUntil(5_000) { footer().endsWith("图内 $part/$count") }
+            assertTrue(footer().contains("本章 1 / 2 页"))
+        }
+        compose.runOnIdle { keys.tryEmit(1) }
+        compose.waitUntil(5_000) { footer().contains("本章 2 / 2 页") }
+        compose.waitForIdle()
+        compose.runOnIdle { keys.tryEmit(-1) }
+        compose.waitUntil(5_000) { footer().endsWith("图内 $count/$count") }
+        assertTrue(footer().contains("本章 1 / 2 页"))
+    }
+
+    @Config(qualifiers = "w900dp-h480dp-land")
+    @Test fun landscapeControlsOccupyTheRightHalf() {
+        showReader(navigationBook(), ReadingMode.PAGED, { SilentSpeech() })
+        awaitText("TOOLBAR_CHAPTER_0")
+        revealToolbar()
+        compose.onNodeWithContentDescription("界面设置").performClick()
+        val sheet = compose.onNodeWithTag("reader_settings_sheet").fetchSemanticsNode().boundsInRoot
+        val screen = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        assertEquals(screen.width / 2f, sheet.left, 2f)
+        assertEquals(screen.right, sheet.right, 2f)
+    }
+
     @Test fun imageComicOpensWithSpeechFactoryIsolated() {
         val image = File(root, "page.png")
         val bitmap = Bitmap.createBitmap(64, 96, Bitmap.Config.ARGB_8888)

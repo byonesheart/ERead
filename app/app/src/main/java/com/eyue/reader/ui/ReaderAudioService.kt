@@ -206,7 +206,7 @@ class ReaderAudioService : Service() {
         val playing = owner?.playing == true || preparing
         fun command(action: String) = PendingIntent.getService(this, action.hashCode(), Intent(this, ReaderAudioService::class.java).setAction(action),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_launcher)
+        return Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_ink_book)
             .setCategory(Notification.CATEGORY_TRANSPORT)
             .setContentTitle(owner?.title ?: "E阅朗读").setContentText(if (preparing) "正在准备朗读" else if (playing) "正在朗读" else "朗读已暂停")
             .setContentIntent(media.controller.sessionActivity).setOnlyAlertOnce(true).setOngoing(playing)
