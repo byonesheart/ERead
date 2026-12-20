@@ -1,25 +1,26 @@
 {
-  "versionCode": 120,
-  "versionName": "1.11.35",
-  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.11.35",
-  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.11.35/ERead-1.11.35-release.apk",
+  "versionCode": 124,
+  "versionName": "1.11.36",
+  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.11.36",
+  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.11.36/ERead-1.11.36-release.apk",
   "mirrors": [
     {
       "name": "百度网盘",
-      "url": "https://pan.baidu.com/s/1zMCVLPp3YquK2lpuP4FNqg?pwd=READ",
+      "url": "https://pan.baidu.com/s/1v7vUypQdow27QdiY3CIo_g?pwd=READ",
       "extractionCode": "READ"
     },
     {
       "name": "夸克网盘",
-      "url": "https://pan.quark.cn/s/56866ad61b72",
-      "extractionCode": "CapJ"
+      "url": "https://pan.quark.cn/s/0310a336fffd",
+      "extractionCode": "vXy5"
     }
   ],
   "changelog": [
-    "改善 EPUB、MOBI 切换应用或锁屏返回后的阅读位置保持，减少重复整理排版数据的等待。",
-    "启动时恢复上次使用的主题，调整书架筛选项的点击效果对齐。",
-    "全文搜索显示全部匹配并按两级目录折叠分组，高亮最近结果所在目录。",
-    "新增默认开启的就近搜索，自动展开最近结果并滚动定位。",
+    "笔墨主题默认使用「江上清晨」阅读背景，可在界面设置中切换纸色或导入图片。软件界面跟随系统字体。",
+    "贡献者按行展示头像、名字和简介，点击可访问个人主页。",
+    "横屏阅读时书签、界面及设置在右半屏打开，非同步朗读可一键回到朗读点。",
+    "图片与 PDF 支持适应屏幕宽度或长度，超出屏幕的部分可继续翻页。",
+    "更新应用图标，优化本地扫描、云备份检查、全文搜索和进度保存，修复部分设备打开书籍时闪退的问题。",
     "更多功能请自行体验。"
   ]
 }
