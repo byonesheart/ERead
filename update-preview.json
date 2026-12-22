@@ -1,16 +1,12 @@
 {
-  "versionCode": 123,
-  "versionName": "1.11.36-beta.3",
+  "versionCode": 125,
+  "versionName": "1.11.37-beta.1",
   "prerelease": true,
-  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.11.36-beta.3",
-  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.11.36-beta.3/ERead-1.11.36-beta.3-release.apk",
+  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.11.37-beta.1",
+  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.11.37-beta.1/ERead-1.11.37-beta.1-release.apk",
   "mirrors": [],
   "changelog": [
-    "笔墨主题默认使用「江上清晨」阅读背景，可在界面设置中切换纸色或导入图片。软件界面跟随系统字体。",
-    "贡献者按行展示头像、名字和简介，点击可访问个人主页。",
-    "横屏阅读时书签、界面及设置在右半屏打开，非同步朗读可一键回到朗读点。",
-    "图片与 PDF 支持适应屏幕宽度或长度，超出屏幕的部分可继续翻页。",
-    "更新应用图标，优化本地扫描、云备份检查、全文搜索和进度保存，修复部分设备打开书籍时闪退的问题。",
+    "AI 语音配置新增常见供应商快捷预设，可一键填入 OpenAI、Claude、Gemini、DeepSeek、智谱 GLM、OpenRouter、AI/ML API 的常用接口与模型参数，并继续编辑和测试连接。",
     "更多功能请自行体验。"
   ]
 }
