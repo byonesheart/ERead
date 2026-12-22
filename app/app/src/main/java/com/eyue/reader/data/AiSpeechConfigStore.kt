@@ -27,11 +27,13 @@ class AiSpeechConfig(val url: String, val key: String, val model: String, val vo
         require(url.length <= 4096 && address != null && address.username.isEmpty() && address.password.isEmpty() && address.fragment == null && address.query == null) { "请输入有效的语音接口 HTTP/HTTPS 地址" }
         require(key.length <= 4096 && key.none { it == '\r' || it == '\n' }) { "API 密钥无效" }
         require(model.isNotBlank() && model.length <= 256 && voice.length <= 256) { "请输入模型名称" }
-        require(protocol != SpeechApiProtocol.OPENAI || voice.isNotBlank()) { "请输入声音名称" }
+        val addressHost = address.host
         require(!voiceDesign || instructions.isNotBlank()) { "请填写音色描述与朗读风格" }
         require(name.isNotBlank()) { "请输入配置名称" }
         require(instructions.length <= 16_384 && name.length <= 100 && id.isNotBlank() && id.length <= 100) { "配置名称或朗读风格过长" }
         require(protocol != SpeechApiProtocol.MIMO || model != "mimo-v2.5-tts-voiceclone") { "当前不支持需要音频样本的音色复刻模型" }
+        require(protocol != SpeechApiProtocol.OPENAI || voice.isNotBlank() ||
+            addressHost in AiSpeechProviderPresets.mapNotNull { it.url.toHttpUrlOrNull()?.host }) { "请输入声音名称" }
         val path = address.encodedPath.trimEnd('/')
         val suffix = if (protocol == SpeechApiProtocol.MIMO) "/chat/completions" else "/audio/speech"
         endpoint = when {

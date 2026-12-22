@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eyue.reader.data.AiSpeechConfig
+import com.eyue.reader.data.AiSpeechProviderPresets
 import com.eyue.reader.data.SpeechApiProtocol
 import com.eyue.reader.data.SpeechEngine
 import com.eyue.reader.data.requiresApiKey
@@ -104,6 +105,7 @@ internal fun safeAiSpeechTestMessage(message: String, secrets: List<String>): St
         var voice by remember { mutableStateOf(editing?.voice ?: "") }
         var instructions by remember { mutableStateOf(editing?.instructions ?: "") }
         var rolePromptEnabled by remember { mutableStateOf(editing?.rolePromptEnabled ?: false) }
+        var providerMenu by remember { mutableStateOf(false) }
         var profileMenu by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
         var testJob by remember { mutableStateOf<Job?>(null) }
@@ -177,6 +179,22 @@ internal fun safeAiSpeechTestMessage(message: String, secrets: List<String>): St
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(protocol == SpeechApiProtocol.OPENAI, { clearTest(); protocol = SpeechApiProtocol.OPENAI }, { Text("OpenAI 兼容") })
                     FilterChip(protocol == SpeechApiProtocol.MIMO, { clearTest(); protocol = SpeechApiProtocol.MIMO }, { Text("MiMo") }, modifier = Modifier.testTag("ai_protocol_mimo"))
+                    Box {
+                        FilterChip(false, { providerMenu = true }, { Text("常见供应商") }, modifier = Modifier.testTag("ai_provider_presets"))
+                        DropdownMenu(providerMenu, { providerMenu = false }) {
+                            AiSpeechProviderPresets.forEach { preset ->
+                                DropdownMenuItem(text = { Text(preset.label) }, onClick = {
+                                    clearTest(); providerMenu = false
+                                    protocol = preset.protocol
+                                    url = preset.url
+                                    model = preset.model
+                                    voice = preset.voice
+                                    instructions = preset.instructions
+                                    name = preset.label
+                                }, modifier = Modifier.testTag("ai_provider_${preset.id}"))
+                            }
+                        }
+                    }
                 }
                 Text(if (protocol == SpeechApiProtocol.MIMO) "使用 chat/completions 接口，返回 WAV 音频。正文将发送给你配置的服务。"
                     else "使用 audio/speech 接口，返回 MP3 音频。正文将发送给你配置的服务。", style = MaterialTheme.typography.bodySmall)
