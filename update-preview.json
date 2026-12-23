@@ -1,12 +1,13 @@
 {
-  "versionCode": 132,
-  "versionName": "1.12.1-beta.2",
+  "versionCode": 133,
+  "versionName": "1.12.1-beta.3",
   "prerelease": true,
-  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.12.1-beta.2",
-  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.12.1-beta.2/ERead-1.12.1-beta.2-release.apk",
+  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.12.1-beta.3",
+  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.12.1-beta.3/ERead-1.12.1-beta.3-release.apk",
   "mirrors": [],
   "changelog": [
-    "修复 MiMo 预置音色在连接测试和朗读时返回 HTTP 400 的问题；音色设计模型与预置音色现在分别发送各自支持的参数。",
+    "每个角色可以选择一个已保存的 AI 语音配置；一个配置可关联多个角色，同一角色只能关联一个配置。",
+    "朗读对话时在最多五段的上下文中快速匹配角色，并使用该角色对应的配置；角色提示词只加入本次实际匹配到的角色音色。",
     "更多功能请自行体验。"
   ]
 }
