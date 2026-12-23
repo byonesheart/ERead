@@ -1,13 +1,12 @@
 {
-  "versionCode": 129,
-  "versionName": "1.11.37-beta.5",
+  "versionCode": 132,
+  "versionName": "1.12.1-beta.2",
   "prerelease": true,
-  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.11.37-beta.5",
-  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.11.37-beta.5/ERead-1.11.37-beta.5-release.apk",
+  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.12.1-beta.2",
+  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.12.1-beta.2/ERead-1.12.1-beta.2-release.apk",
   "mirrors": [],
   "changelog": [
-    "AI 语音支持 DeepSeek 原生 TTS 接口，可在常见供应商中直接选择并填写 API 密钥与声音 ID。",
-    "移除配置页单独的 MiMo 按钮，MiMo 仍可从常见供应商中选择；DeepSeek 无需填写模型，默认使用 stella 声音并输出 WAV。",
+    "修复 MiMo 预置音色在连接测试和朗读时返回 HTTP 400 的问题；音色设计模型与预置音色现在分别发送各自支持的参数。",
     "更多功能请自行体验。"
   ]
 }
