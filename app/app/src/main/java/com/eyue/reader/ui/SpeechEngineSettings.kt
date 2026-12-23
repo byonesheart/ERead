@@ -8,6 +8,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -50,11 +51,12 @@ internal fun safeAiSpeechTestMessage(message: String, secrets: List<String>): St
     onDismiss: () -> Unit, profiles: List<AiSpeechConfig> = emptyList(), onSelectProfile: (String) -> Unit = {},
     onSaveProfile: ((AiSpeechConfig) -> Unit)? = null,
     onTestConnection: (suspend (AiSpeechConfig) -> String)? = null,
-    fallbackEnabled: Boolean = false, onFallbackEnabled: (Boolean) -> Unit = {}, onBookRoles: (() -> Unit)? = null) {
+    fallbackEnabled: Boolean = false, onFallbackEnabled: (Boolean) -> Unit = {}, onBookRoles: (() -> Unit)? = null,
+    onDeleteProfile: ((String) -> Unit)? = null) {
     AlertDialog(onDismissRequest = onDismiss, modifier = Modifier.testTag("speech_engine_dialog"), title = { Text("朗读设置") },
         text = { Column {
             SpeechEngineSettings(engine, config, onEngine, onSave, profiles, onSelectProfile, onSaveProfile, onTestConnection,
-                fallbackEnabled, onFallbackEnabled)
+                fallbackEnabled, onFallbackEnabled, onDeleteProfile = onDeleteProfile)
             if (onBookRoles != null) OutlinedButton(onClick = onBookRoles, modifier = Modifier.fillMaxWidth().testTag("speech_book_roles")) {
                 Text("本书角色音色")
             }
@@ -67,9 +69,11 @@ internal fun safeAiSpeechTestMessage(message: String, secrets: List<String>): St
     profiles: List<AiSpeechConfig> = emptyList(), onSelectProfile: (String) -> Unit = {},
     onSaveProfile: ((AiSpeechConfig) -> Unit)? = null,
     onTestConnection: (suspend (AiSpeechConfig) -> String)? = null,
-    fallbackEnabled: Boolean = false, onFallbackEnabled: (Boolean) -> Unit = {}) {
+    fallbackEnabled: Boolean = false, onFallbackEnabled: (Boolean) -> Unit = {},
+    onDeleteProfile: ((String) -> Unit)? = null) {
     var showConfig by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(config) }
+    var pendingDeletion by remember { mutableStateOf<AiSpeechConfig?>(null) }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("朗读引擎", style = MaterialTheme.typography.titleSmall)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -168,9 +172,22 @@ internal fun safeAiSpeechTestMessage(message: String, secrets: List<String>): St
                     Box {
                         TextButton(onClick = { profileMenu = true }, enabled = profiles.isNotEmpty()) { Text("选择已保存配置") }
                         DropdownMenu(profileMenu, { profileMenu = false }) {
-                            profiles.forEach { profile -> DropdownMenuItem(text = { Text(profile.name) }, onClick = {
-                                clearTest(); profileMenu = false; editing = profile; onSelectProfile(profile.id)
-                            }) }
+                            profiles.forEach { profile ->
+                                DropdownMenuItem(text = {
+                                    Text(profile.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }, trailingIcon = if (onDeleteProfile != null) {
+                                    {
+                                        IconButton(onClick = {
+                                            profileMenu = false
+                                            pendingDeletion = profile
+                                        }, modifier = Modifier.testTag("delete_ai_profile_${profile.id}")) {
+                                            Icon(Icons.Outlined.Delete, "删除配置：${profile.name}")
+                                        }
+                                    }
+                                } else null, onClick = {
+                                    clearTest(); profileMenu = false; editing = profile; onSelectProfile(profile.id)
+                                })
+                            }
                         }
                     }
                     TextButton(onClick = { clearTest(); editing = null; id = UUID.randomUUID().toString(); name = ""; apiKey = ""; rolePromptEnabled = false }) { Text("新建") }
@@ -220,14 +237,14 @@ internal fun safeAiSpeechTestMessage(message: String, secrets: List<String>): St
                 if (protocol != SpeechApiProtocol.DEEPSEEK) OutlinedTextField(model, { clearTest(); model = it }, label = { Text("模型") },
                     singleLine = true, modifier = Modifier.fillMaxWidth().testTag("ai_speech_model"))
                 if (!voiceDesign) OutlinedTextField(voice, { clearTest(); voice = it }, label = { Text(when (protocol) {
-                    SpeechApiProtocol.MIMO -> "预置声音（选填）"
+                    SpeechApiProtocol.MIMO -> "预置声音（留空使用 mimo_default）"
                     SpeechApiProtocol.DEEPSEEK -> "声音 ID（默认 stella）"
                     SpeechApiProtocol.ELEVENLABS -> "声音 ID（必填）"
                     SpeechApiProtocol.GEMINI -> "预置声音"
                     SpeechApiProtocol.AZURE_OPENAI, SpeechApiProtocol.OPENAI -> "声音"
                 }) },
                     supportingText = { when (protocol) {
-                        SpeechApiProtocol.MIMO -> Text("例如：mimo_default、冰糖；留空使用服务默认音色")
+                        SpeechApiProtocol.MIMO -> Text("例如：mimo_default、冰糖、茉莉；旧配置留空时自动使用 mimo_default")
                         SpeechApiProtocol.DEEPSEEK -> Text("可填写 stella、tide；留空使用 stella，格式固定为 WAV")
                         SpeechApiProtocol.ELEVENLABS -> Text("填写 ElevenLabs 的 Voice ID，用于拼接 text-to-speech/{voice_id} 地址")
                         SpeechApiProtocol.GEMINI -> Text("例如：Kore、Aoede；写入 prebuiltVoiceConfig.voiceName")
@@ -283,5 +300,18 @@ internal fun safeAiSpeechTestMessage(message: String, secrets: List<String>): St
             if (onSaveProfile != null) onSaveProfile(saved) else onSave(url, apiKey, model, voice, instructions)
             showConfig = false
         }) { Text("保存并启用") } }, dismissButton = { TextButton(onClick = { clearTest(); showConfig = false }) { Text("取消") } })
+    }
+    pendingDeletion?.let { profile ->
+        AlertDialog(onDismissRequest = { pendingDeletion = null },
+            modifier = Modifier.testTag("delete_ai_profile_confirm"),
+            title = { Text("删除 AI 语音配置") },
+            text = { Text("将删除“${profile.name}”及其保存在本机的 API 密钥。删除后无法恢复。") },
+            confirmButton = { TextButton(modifier = Modifier.testTag("delete_ai_profile_confirm_button"), onClick = {
+                pendingDeletion = null
+                onDeleteProfile?.invoke(profile.id)
+                if (config?.id == profile.id || editing?.id == profile.id) showConfig = false
+            }) { Text("删除") } },
+            dismissButton = { TextButton(modifier = Modifier.testTag("delete_ai_profile_cancel_button"),
+                onClick = { pendingDeletion = null }) { Text("取消") } })
     }
 }

@@ -58,11 +58,16 @@ class AiSpeechBatchHttpRobolectricTest {
                 assertEquals(listOf("前".repeat(240), "前".repeat(20) + "张三说你好。", ordinary), initial.map { it.text(protocol) })
                 assertEquals(longParagraph, initial.take(2).joinToString("") { it.text(protocol) })
                 for (request in initial) {
-                    assertEquals(if (protocol == SpeechApiProtocol.MIMO) "/v1/chat/completions" else "/openai/deployments/tts/audio/speech", request.path)
+                    assertEquals(when (protocol) {
+                        SpeechApiProtocol.MIMO -> "/v1/chat/completions"
+                        SpeechApiProtocol.AZURE_OPENAI -> "/openai/deployments/tts/audio/speech"
+                        SpeechApiProtocol.OPENAI -> "/v1/audio/speech"
+                        else -> error("Unexpected batch protocol: $protocol")
+                    }, request.path)
                     assertEquals(if (protocol == SpeechApiProtocol.MIMO || protocol == SpeechApiProtocol.AZURE_OPENAI) "offline-test-token"
                         else "Bearer offline-test-token",
                         request.headers[if (protocol == SpeechApiProtocol.MIMO || protocol == SpeechApiProtocol.AZURE_OPENAI) "api-key" else "authorization"])
-                    if (protocol == SpeechApiProtocol.AZURE_OPENAI) assertEquals("2025-03-01-preview", request.query)
+                    if (protocol == SpeechApiProtocol.AZURE_OPENAI) assertEquals("api-version=2025-03-01-preview", request.query)
                     assertFalse(request.instructions(protocol).contains("李四"))
                     assertFalse(request.text(protocol).contains("角色资料"))
                     assertFalse(request.text(protocol).contains(role.voice))

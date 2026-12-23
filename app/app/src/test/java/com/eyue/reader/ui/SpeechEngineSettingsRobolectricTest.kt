@@ -119,6 +119,29 @@ class SpeechEngineSettingsRobolectricTest {
         compose.onNodeWithText("second-secret").assertDoesNotExist()
         compose.onNodeWithTag("ai_speech_model").performScrollTo().assertTextContains("second-model")
     }
+
+    @Test fun savedProfileDeletionNeedsConfirmationAndDoesNotSelectTheProfile() {
+        val second = AiSpeechConfig(config.url, "second-secret", "second-model", "second-voice", name = "睡前朗读", id = "second")
+        var deleted: String? = null
+        var selects = 0
+        compose.setContent { MaterialTheme { SpeechEngineSettings(SpeechEngine.AI, config, {}, { _, _, _, _, _ -> },
+            profiles = listOf(config, second), onSelectProfile = { selects++ }, onDeleteProfile = { deleted = it }) } }
+        compose.onNodeWithTag("ai_speech_settings").performClick()
+        compose.onNodeWithText("选择已保存配置").performClick()
+        compose.onNodeWithTag("delete_ai_profile_second").performClick()
+        compose.onNodeWithTag("delete_ai_profile_confirm").assertExists()
+        compose.onNodeWithTag("delete_ai_profile_cancel_button").performClick()
+        compose.runOnIdle { assertNull(deleted); assertEquals(0, selects) }
+        compose.onNodeWithTag("delete_ai_profile_confirm").assertDoesNotExist()
+
+        compose.onNodeWithText("选择已保存配置").performClick()
+        compose.onNodeWithTag("delete_ai_profile_second").performClick()
+        compose.onNodeWithTag("delete_ai_profile_confirm_button").performClick()
+        compose.runOnIdle {
+            assertEquals("second", deleted)
+            assertEquals(0, selects)
+        }
+    }
     @Test fun connectionTestUsesUnsavedDraftWithoutSavingOrSelectingIt() {
         var tested: AiSpeechConfig? = null
         var saves = 0
@@ -198,7 +221,7 @@ class SpeechEngineSettingsRobolectricTest {
     }
     @Test fun officialMimoRequiresAKeyAndSavedKeyHintUsesTheActualCredential() {
         val saved = AiSpeechConfig("https://api.xiaomimimo.com/v1/audio/speech", "saved-token", "mimo-v2.5-tts", "voice",
-            name = "MiMo", id = "mimo")
+            name = "MiMo", id = "mimo").let { com.eyue.reader.data.AiSpeechConfig.fromJson(it.toJson()) }
         var attempts = 0
         compose.setContent { MaterialTheme { SpeechEngineSettings(SpeechEngine.AI, saved, {}, { _, _, _, _, _ -> },
             onTestConnection = { attempts++; "已收到音频" }) } }

@@ -107,7 +107,8 @@ class AiSpeechResponseRobolectricTest {
             assertArrayEquals("RIFF".toByteArray(Charsets.US_ASCII), audio.copyOfRange(0, 4))
             assertArrayEquals("WAVEfmt ".toByteArray(Charsets.US_ASCII), audio.copyOfRange(8, 16))
             assertEquals(16, audio[34].toInt() or (audio[35].toInt() shl 8))
-            assertEquals(24_000, audio[24].toInt() or (audio[25].toInt() shl 8) or (audio[26].toInt() shl 16) or (audio[27].toInt() shl 24))
+            assertEquals(24_000, (audio[24].toInt() and 0xff) or ((audio[25].toInt() and 0xff) shl 8) or
+                ((audio[26].toInt() and 0xff) shl 16) or ((audio[27].toInt() and 0xff) shl 24))
             assertArrayEquals(pcm, audio.copyOfRange(44, audio.size))
             val error = assertThrows(IOException::class.java) {
                 AiSpeechResponse.write(gemini, ByteArrayInputStream("{\"error\":{\"message\":\"private-key\"}}".toByteArray()), target) {}

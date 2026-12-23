@@ -284,6 +284,7 @@ fun EReadApp(vm: ReaderViewModel, volumeEvents: Flow<Int>, updateSession: AppUpd
             if (showSpeechSettings) SpeechEngineDialog(state.speechEngine, vm.aiSpeechConfig, vm::setSpeechEngine,
                 vm::saveAiSpeech, { showSpeechSettings = false }, profiles = vm.aiSpeechProfiles,
                 onSelectProfile = vm::selectAiSpeechProfile, onSaveProfile = vm::saveAiSpeechProfile,
+                onDeleteProfile = vm::deleteAiSpeechProfile,
                 onTestConnection = vm::testAiSpeechConnection,
                 fallbackEnabled = state.aiSpeechFallback, onFallbackEnabled = vm::setAiSpeechFallback,
                 onBookRoles = { selectedRoleText = null; voiceRolesBookId = book.id; showSpeechSettings = false })
@@ -383,6 +384,7 @@ fun EReadApp(vm: ReaderViewModel, volumeEvents: Flow<Int>, updateSession: AppUpd
                                     aiSpeechConfig = vm.aiSpeechConfig, onSpeechEngine = vm::setSpeechEngine, onSaveAiSpeech = vm::saveAiSpeech,
                                     aiSpeechProfiles = vm.aiSpeechProfiles, onSelectAiSpeechProfile = vm::selectAiSpeechProfile,
                                     onSaveAiSpeechProfile = vm::saveAiSpeechProfile,
+                                    onDeleteAiSpeechProfile = vm::deleteAiSpeechProfile,
                                     onTestAiSpeechConnection = vm::testAiSpeechConnection,
                                     onThemeMode = vm::setThemeMode, onClearAiSpeechCaches = vm::clearAiSpeechCaches,
                                     onTestCloudDraftConnection = vm::testCloudDraftConnection,
@@ -426,6 +428,7 @@ fun EReadApp(vm: ReaderViewModel, volumeEvents: Flow<Int>, updateSession: AppUpd
         if (cacheSpeechSettings) SpeechEngineDialog(state.speechEngine, vm.aiSpeechConfig, vm::setSpeechEngine,
             vm::saveAiSpeech, { cacheSpeechSettings = false }, profiles = vm.aiSpeechProfiles,
             onSelectProfile = vm::selectAiSpeechProfile, onSaveProfile = vm::saveAiSpeechProfile,
+            onDeleteProfile = vm::deleteAiSpeechProfile,
             onTestConnection = vm::testAiSpeechConnection,
             fallbackEnabled = state.aiSpeechFallback, onFallbackEnabled = vm::setAiSpeechFallback)
         if (showImport) {

@@ -1512,6 +1512,18 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun deleteAiSpeechProfile(id: String) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { aiSpeechStore.delete(id) }
+                refreshAiSpeechConfiguration()
+                if (aiSpeechConfig == null) changed(state.copy(speechEngine = SpeechEngine.SYSTEM))
+                message = "AI 语音配置已删除"
+            } catch (error: CancellationException) { throw error }
+              catch (error: Exception) { message = error.message ?: "AI 语音配置删除失败" }
+        }
+    }
+
     fun setAiSpeechFallback(enabled: Boolean) = changed(state.copy(aiSpeechFallback = enabled))
 
     private fun rememberAiSpeechWork(bookId: String, id: java.util.UUID?) {
