@@ -68,6 +68,7 @@ private enum class SettingsPage(val title: String) {
     onSpeechEngine: (SpeechEngine) -> Unit = {}, onSaveAiSpeech: (String, String, String, String, String) -> Unit = { _, _, _, _, _ -> },
     aiSpeechProfiles: List<AiSpeechConfig> = emptyList(), onSelectAiSpeechProfile: (String) -> Unit = {},
     onSaveAiSpeechProfile: ((AiSpeechConfig) -> Unit)? = null,
+    onSaveAiSpeechProfileWithRoles: ((AiSpeechConfig, Set<String>) -> Unit)? = null,
     onDeleteAiSpeechProfile: ((String) -> Unit)? = null,
     onTestAiSpeechConnection: (suspend (AiSpeechConfig) -> String)? = null,
     onThemeMode: (ThemeMode) -> Unit = {}, onClearAiSpeechCaches: () -> Unit = {},
@@ -195,7 +196,8 @@ private enum class SettingsPage(val title: String) {
                     SpeechEngineSettings(state.speechEngine, aiSpeechConfig, onSpeechEngine, onSaveAiSpeech,
                     profiles = aiSpeechProfiles, onSelectProfile = onSelectAiSpeechProfile, onSaveProfile = onSaveAiSpeechProfile,
                     onTestConnection = onTestAiSpeechConnection, onDeleteProfile = onDeleteAiSpeechProfile,
-                    fallbackEnabled = state.aiSpeechFallback, onFallbackEnabled = onAiSpeechFallback)
+                    fallbackEnabled = state.aiSpeechFallback, onFallbackEnabled = onAiSpeechFallback,
+                    voiceRoles = state.speechRoleReferences(), onSaveProfileWithRoles = onSaveAiSpeechProfileWithRoles)
                     SettingsCard {
                         SettingsLink(Icons.Outlined.RecordVoiceOver, "通用角色", "${state.commonVoiceRoles.size} 个角色",
                             "settings_common_voice_roles", onCommonVoiceRoles)

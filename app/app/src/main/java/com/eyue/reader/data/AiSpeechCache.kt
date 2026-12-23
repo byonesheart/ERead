@@ -17,6 +17,8 @@ import org.json.JSONObject
 data class AiSpeechChapterCacheStatus(val currentChapters: Set<Int> = emptySet(), val otherChapters: Set<Int> = emptySet(),
     val emptyChapters: Set<Int> = emptySet())
 
+internal data class AiSpeechCachedRequest(val key: String, val extension: String, val configId: String)
+
 /** Completed audio is kept per book; no API credentials or readable text are stored in its filenames. */
 class AiSpeechCache(private val context: Context) {
     private val root = File(context.filesDir, "ai-speech-cache")
@@ -47,11 +49,13 @@ class AiSpeechCache(private val context: Context) {
         directory(bookId).listFiles()?.sumOf { if (it.isFile) it.length() else 0L } ?: 0L
     }
     /** Completion records index finished chapters; badge refreshes never read or plan book text. */
-    suspend fun completedChapters(book: Book, config: AiSpeechConfig): Set<Int> = chapterCacheStatus(book, config).currentChapters
+    suspend fun completedChapters(book: Book, config: AiSpeechConfig,
+        profiles: List<AiSpeechConfig> = emptyList()): Set<Int> =
+        chapterCacheStatus(book, config, profiles = profiles).currentChapters
 
     /** Keep completion identities for old configurations without accepting their audio for a new request. */
     suspend fun chapterCacheStatus(book: Book, config: AiSpeechConfig?,
-        commonRoles: List<BookVoiceRole>? = null): AiSpeechChapterCacheStatus = withContext(Dispatchers.IO) {
+        commonRoles: List<BookVoiceRole>? = null, profiles: List<AiSpeechConfig> = emptyList()): AiSpeechChapterCacheStatus = withContext(Dispatchers.IO) {
         if (book.mode != LibraryMode.NOVEL || book.cloudOnly || !directory(book.id).isDirectory) return@withContext AiSpeechChapterCacheStatus()
         val expectedGeneration = generation(book.id)
         val common = commonRoles ?: LibraryRepository(context).load().commonVoiceRoles
@@ -62,31 +66,54 @@ class AiSpeechCache(private val context: Context) {
         val chapterSeeds = mutableMapOf<Int, String?>(0 to null)
         val active = currentCoroutineContext()
         val manifests = synchronized(lock) { directory(book.id).listFiles()?.filter { it.name.startsWith("chapter-") && it.extension == "json" }.orEmpty() }
-        val configuration = config?.let(::configurationIdentity)
-        val roles = roleScope(book, true, common)
+        val configuration = config?.let { configurationIdentity(it) }
+        val roles = roleSeedScope(book, common)
+        val scopedConfiguration = config?.let { configurationScopeIdentity(book, it, common, profiles) }
+        val scopedRoles = rolesDigest(book, config, common, profiles)
+        val seedRoles = roleSeedScope(book, common)
         for (file in manifests) {
             active.ensureActive()
             val row = synchronized(lock) { runCatching { JSONObject(AtomicFile(file).readFully().toString(Charsets.UTF_8)) }.getOrNull() } ?: continue
             val index = row.optInt("chapter", -1)
-            if (index !in book.chapters.indices || row.optInt("schema", -1) != 2 || row.optInt("version", -1) != book.contentVersion) continue
+            val schema = row.optInt("schema", -1)
+            if (index !in book.chapters.indices || schema !in 2..3 || row.optInt("version", -1) != book.contentVersion) continue
             val source = sources.chapter(index) ?: continue
             if (row.optString("source") != source) continue
-            val keys = row.optJSONArray("keys") ?: continue
-            if (row.optBoolean("empty") && keys.length() == 0) { empty += index; continue }
-            val roleEnabled = row.optBoolean("rolePromptEnabled")
-            if (row.optString("roles") != (if (roleEnabled) roles else "disabled")) continue
-            if (roleEnabled) {
+            if (schema == 2) {
+                val keys = row.optJSONArray("keys") ?: continue
+                if (row.optBoolean("empty") && keys.length() == 0) { empty += index; continue }
+                val roleEnabled = row.optBoolean("rolePromptEnabled")
+                if (row.optString("roles") != (if (roleEnabled) roles else "disabled")) continue
+                if (roleEnabled) {
+                    val preceding = sources.preceding(index) ?: continue
+                    if (row.optString("precedingSource") != preceding ||
+                        row.optString("seed") != readChapterRoleSeed(book, index, seedRoles, sources::preceding, chapterSeeds).orEmpty()) continue
+                }
+                val identity = row.optString("configuration").takeIf { it.matches(cacheKeyPattern) } ?: continue
+                val extension = row.optString("extension").takeIf { it in setOf("wav", "mp3") } ?: continue
+                if (keys.length() > 0 && (0 until keys.length()).all { offset ->
+                    val key = keys.optString(offset)
+                    key.matches(cacheKeyPattern) && find(book.id, key, extension) != null
+                }) {
+                    val bound = (book.voiceRoles + common).any { it.speechProfileId != null }
+                    if (identity == configuration && !bound) current += index else other += index
+                }
+            } else {
+                val audio = row.optJSONArray("audio") ?: continue
+                if (row.optBoolean("empty") && audio.length() == 0) { empty += index; continue }
+                if (row.optString("roles") != scopedRoles) continue
                 val preceding = sources.preceding(index) ?: continue
                 if (row.optString("precedingSource") != preceding ||
-                    row.optString("seed") != readChapterRoleSeed(book, index, roles, sources::preceding, chapterSeeds).orEmpty()) continue
-            }
-            val identity = row.optString("configuration").takeIf { it.matches(cacheKeyPattern) } ?: continue
-            val extension = row.optString("extension").takeIf { it in setOf("wav", "mp3") } ?: continue
-            if (keys.length() > 0 && (0 until keys.length()).all { offset ->
-                val key = keys.optString(offset)
-                key.matches(cacheKeyPattern) && find(book.id, key, extension) != null
-            }) {
-                if (identity == configuration) current += index else other += index
+                    row.optString("seed") != readChapterRoleSeed(book, index, seedRoles, sources::preceding, chapterSeeds).orEmpty()) continue
+                val identity = row.optString("configuration").takeIf { it.matches(cacheKeyPattern) } ?: continue
+                if (audio.length() > 0 && (0 until audio.length()).all { offset ->
+                    val item = audio.optJSONObject(offset) ?: return@all false
+                    val key = item.optString("key")
+                    val extension = item.optString("extension")
+                    key.matches(cacheKeyPattern) && extension in setOf("wav", "mp3") && find(book.id, key, extension) != null
+                }) {
+                    if (identity == scopedConfiguration) current += index else other += index
+                }
             }
         }
         if (generation(book.id) == expectedGeneration) AiSpeechChapterCacheStatus(current, other - current, empty) else AiSpeechChapterCacheStatus()
@@ -106,20 +133,43 @@ class AiSpeechCache(private val context: Context) {
     }
 
     internal fun recordPlannedChapterCompletion(book: Book, config: AiSpeechConfig, chapter: Int,
-        commonRoles: List<BookVoiceRole>, seedRoleId: String?, keys: List<String>, expectedGeneration: Long): Boolean {
-        if (book.mode != LibraryMode.NOVEL || book.cloudOnly || chapter !in book.chapters.indices || keys.any { !it.matches(cacheKeyPattern) }) return false
+        commonRoles: List<BookVoiceRole>, seedRoleId: String?, keys: List<String>, expectedGeneration: Long,
+        profiles: List<AiSpeechConfig> = emptyList(), audio: List<AiSpeechCachedRequest>? = null): Boolean {
+        val multiProfile = audio != null
+        val entries = audio.orEmpty()
+        if (book.mode != LibraryMode.NOVEL || book.cloudOnly || chapter !in book.chapters.indices ||
+            (multiProfile && entries.any { !it.key.matches(cacheKeyPattern) || it.extension !in setOf("wav", "mp3") }) ||
+            (!multiProfile && keys.any { !it.matches(cacheKeyPattern) })) return false
         val source = sourceMetadata(book, chapter) ?: return false
-        val precedingSource = if (config.activeRolePromptEnabled && keys.isNotEmpty()) precedingSourceMetadata(book, chapter) ?: return false else ""
-        val row = JSONObject().put("schema", 2).put("chapter", chapter).put("version", book.contentVersion)
-            .put("configuration", configurationIdentity(config)).put("source", source).put("precedingSource", precedingSource)
-            .put("rolePromptEnabled", config.activeRolePromptEnabled).put("roles", rolesDigest(book, config, commonRoles))
-            .put("seed", seedRoleId.orEmpty()).put("extension", config.audioExtension)
-            .put("keys", JSONArray(keys)).put("empty", keys.isEmpty())
+        val allProfiles = (profiles + config).distinctBy { it.id }
+        val row = if (multiProfile) {
+            val precedingSource = if (entries.isNotEmpty()) precedingSourceMetadata(book, chapter) ?: return false else ""
+            JSONObject().put("schema", 3).put("chapter", chapter).put("version", book.contentVersion)
+                .put("configuration", configurationScopeIdentity(book, config, commonRoles, allProfiles))
+                .put("source", source).put("precedingSource", precedingSource)
+                .put("roles", rolesDigest(book, config, commonRoles, allProfiles)).put("seed", seedRoleId.orEmpty())
+                .put("empty", entries.isEmpty()).put("audio", JSONArray(entries.map {
+                    JSONObject().put("key", it.key).put("extension", it.extension).put("config", it.configId)
+                }))
+        } else {
+            val precedingSource = if (config.activeRolePromptEnabled && keys.isNotEmpty()) precedingSourceMetadata(book, chapter) ?: return false else ""
+            JSONObject().put("schema", 2).put("chapter", chapter).put("version", book.contentVersion)
+                .put("configuration", configurationIdentity(config)).put("source", source).put("precedingSource", precedingSource)
+                .put("rolePromptEnabled", config.activeRolePromptEnabled)
+                .put("roles", if (config.activeRolePromptEnabled) roleSeedScope(book, commonRoles) else "disabled")
+                .put("seed", seedRoleId.orEmpty()).put("extension", config.audioExtension)
+                .put("keys", JSONArray(keys)).put("empty", keys.isEmpty())
+        }
         return synchronized(lock) {
-            if (generation(book.id) != expectedGeneration || keys.any { find(book.id, it, row.getString("extension")) == null }) return@synchronized false
+            val available = if (multiProfile) entries.all { find(book.id, it.key, it.extension) != null }
+                else keys.all { find(book.id, it, row.getString("extension")) != null }
+            if (generation(book.id) != expectedGeneration || !available) return@synchronized false
             val directory = directory(book.id)
-            if (!directory.isDirectory && (keys.isNotEmpty() || !directory.mkdirs())) return@synchronized false
-            val identity = digest((row.getString("configuration") + ":" + book.contentVersion + ":" + row.getString("roles") + ":" + chapter).toByteArray(Charsets.UTF_8))
+            val hasAudio = if (multiProfile) entries.isNotEmpty() else keys.isNotEmpty()
+            if (!directory.isDirectory && (hasAudio || !directory.mkdirs())) return@synchronized false
+            val identityInput = (if (multiProfile) "3:" else "") +
+                row.getString("configuration") + ":" + book.contentVersion + ":" + row.getString("roles") + ":" + chapter
+            val identity = digest(identityInput.toByteArray(Charsets.UTF_8))
             val file = AtomicFile(File(directory, "chapter-$identity.json"))
             val stream = file.startWrite()
             try { stream.write(row.toString().toByteArray(Charsets.UTF_8)); file.finishWrite(stream) }
@@ -133,7 +183,7 @@ class AiSpeechCache(private val context: Context) {
         if (chapter !in book.chapters.indices || chapter == 0) return null
         val expectedGeneration = generation(book.id)
         val sources = ChapterSourceMetadata(book)
-        val seed = readChapterRoleSeed(book, chapter, roleScope(book, true, commonRoles), sources::preceding, mutableMapOf(0 to null))
+        val seed = readChapterRoleSeed(book, chapter, roleSeedScope(book, commonRoles), sources::preceding, mutableMapOf(0 to null))
         return seed.takeIf { generation(book.id) == expectedGeneration }
     }
 
@@ -141,7 +191,7 @@ class AiSpeechCache(private val context: Context) {
         seedRoleId: String?, tailRoleId: String?, expectedGeneration: Long) {
         if (chapter !in book.chapters.indices || book.mode != LibraryMode.NOVEL || book.cloudOnly) return
         val source = precedingSourceMetadata(book, chapter + 1) ?: return
-        val roles = roleScope(book, true, commonRoles)
+        val roles = roleSeedScope(book, commonRoles)
         val row = JSONObject().put("schema", 2).put("chapter", chapter).put("version", book.contentVersion)
             .put("roles", roles).put("source", source).put("seed", seedRoleId.orEmpty()).put("tail", tailRoleId.orEmpty())
         synchronized(lock) {
@@ -211,11 +261,26 @@ class AiSpeechCache(private val context: Context) {
         private val generations = mutableMapOf<String, Long>()
         private val cacheKeyPattern = Regex("[0-9a-f]{64}")
         private fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-        internal fun rolesDigest(book: Book, config: AiSpeechConfig, commonRoles: List<BookVoiceRole> = emptyList()): String =
-            roleScope(book, config.activeRolePromptEnabled, commonRoles)
-        private fun roleScope(book: Book, enabled: Boolean, commonRoles: List<BookVoiceRole>): String = if (!enabled) "disabled" else
-            digest(JSONObject().put("book", JSONArray(book.voiceRoles.map { it.toJson() }))
-                .put("common", JSONArray(commonRoles.map { it.toJson() })).toString().toByteArray(Charsets.UTF_8))
+        internal fun rolesDigest(book: Book, config: AiSpeechConfig? = null, commonRoles: List<BookVoiceRole> = emptyList(),
+            profiles: List<AiSpeechConfig> = emptyList()): String {
+            val relevant = speechProfilesForRoles(book.voiceRoles + commonRoles, profiles)
+            return digest(JSONObject().put("roles", roleScope(book, commonRoles))
+                .put("profiles", JSONArray(relevant.map {
+                    JSONObject().put("id", it.id).put("configuration", configurationIdentity(it))
+                })).toString().toByteArray(Charsets.UTF_8))
+        }
+        internal fun configurationScopeIdentity(book: Book, config: AiSpeechConfig, commonRoles: List<BookVoiceRole>,
+            profiles: List<AiSpeechConfig>): String {
+            val relevant = (speechProfilesForRoles(book.voiceRoles + commonRoles, profiles) + config).distinctBy { it.id }.sortedBy { it.id }
+            return digest(JSONArray(relevant.map {
+                JSONObject().put("id", it.id).put("configuration", configurationIdentity(it))
+            }).toString().toByteArray(Charsets.UTF_8))
+        }
+        private fun roleScope(book: Book, commonRoles: List<BookVoiceRole>): String =
+            JSONObject().put("book", JSONArray(book.voiceRoles.map { it.toJson() }))
+                .put("common", JSONArray(commonRoles.map { it.toJson() })).toString()
+        private fun roleSeedScope(book: Book, commonRoles: List<BookVoiceRole>): String =
+            digest(roleScope(book, commonRoles).toByteArray(Charsets.UTF_8))
         internal fun configurationIdentity(config: AiSpeechConfig): String = digest((key(config, "") + ":" + config.activeRolePromptEnabled).toByteArray(Charsets.UTF_8))
         private fun sourceMetadata(book: Book, chapterIndex: Int): String? {
             val chapter = book.chapters[chapterIndex]

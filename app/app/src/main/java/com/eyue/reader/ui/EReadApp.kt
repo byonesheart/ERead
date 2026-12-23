@@ -244,9 +244,8 @@ fun EReadApp(vm: ReaderViewModel, volumeEvents: Flow<Int>, updateSession: AppUpd
             var showSpeechSettings by remember(book.id) { mutableStateOf(false) }
             var resumeSearch by remember(book.id) { mutableStateOf<ReaderSearchDraft?>(null) }
             key(book.id, book.contentVersion, book.chapters) {
-                val speechFactory: (android.content.Context) -> ReaderSpeechController = remember(state.speechEngine, vm.aiSpeechConfig, state.aiSpeechFallback,
-                    if (state.speechEngine == SpeechEngine.AI && vm.aiSpeechConfig?.activeRolePromptEnabled == true) book.voiceRoles else null,
-                    if (state.speechEngine == SpeechEngine.AI && vm.aiSpeechConfig?.activeRolePromptEnabled == true) state.commonVoiceRoles else null) {
+                val speechFactory: (android.content.Context) -> ReaderSpeechController = remember(state.speechEngine, vm.aiSpeechConfig,
+                    vm.aiSpeechProfiles, state.aiSpeechFallback, book.voiceRoles, state.commonVoiceRoles) {
                     { context: android.content.Context -> if (state.speechEngine == SpeechEngine.AI) AiReaderSpeech(context, bookId = book.id,
                         fallbackEnabled = state.aiSpeechFallback, rolesProvider = { book.voiceRoles }, commonRolesProvider = { state.commonVoiceRoles },
                         bookProvider = { book }, onCacheChanged = vm::notifyAiSpeechCacheChanged) else ReaderSpeech(context) }
@@ -270,6 +269,7 @@ fun EReadApp(vm: ReaderViewModel, volumeEvents: Flow<Int>, updateSession: AppUpd
                     onGenerateSpeech = if (book.mode == LibraryMode.NOVEL && !book.cloudOnly) { chapters -> generateSpeech(book.id, chapters) } else null,
                     speechGenerationBusy = vm.aiSpeechGenerations[book.id]?.running == true,
                     speechCacheConfig = vm.aiSpeechConfig, speechCacheRevision = vm.aiSpeechCacheRevision,
+                    speechCacheProfiles = vm.aiSpeechProfiles,
                     commonVoiceRoles = state.commonVoiceRoles,
                     onResetDefaults = { vm.resetReaderSettings(book.mode) }, speechGeneration = vm.aiSpeechGenerations[book.id],
                     onCancelSpeech = { vm.cancelAiSpeechGeneration(book.id) },
@@ -287,6 +287,7 @@ fun EReadApp(vm: ReaderViewModel, volumeEvents: Flow<Int>, updateSession: AppUpd
                 onDeleteProfile = vm::deleteAiSpeechProfile,
                 onTestConnection = vm::testAiSpeechConnection,
                 fallbackEnabled = state.aiSpeechFallback, onFallbackEnabled = vm::setAiSpeechFallback,
+                voiceRoles = state.speechRoleReferences(), onSaveProfileWithRoles = vm::saveAiSpeechProfileWithRoles,
                 onBookRoles = { selectedRoleText = null; voiceRolesBookId = book.id; showSpeechSettings = false })
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                 SnackbarHost(snack, Modifier.navigationBarsPadding().padding(12.dp))
@@ -384,6 +385,7 @@ fun EReadApp(vm: ReaderViewModel, volumeEvents: Flow<Int>, updateSession: AppUpd
                                     aiSpeechConfig = vm.aiSpeechConfig, onSpeechEngine = vm::setSpeechEngine, onSaveAiSpeech = vm::saveAiSpeech,
                                     aiSpeechProfiles = vm.aiSpeechProfiles, onSelectAiSpeechProfile = vm::selectAiSpeechProfile,
                                     onSaveAiSpeechProfile = vm::saveAiSpeechProfile,
+                                    onSaveAiSpeechProfileWithRoles = vm::saveAiSpeechProfileWithRoles,
                                     onDeleteAiSpeechProfile = vm::deleteAiSpeechProfile,
                                     onTestAiSpeechConnection = vm::testAiSpeechConnection,
                                     onThemeMode = vm::setThemeMode, onClearAiSpeechCaches = vm::clearAiSpeechCaches,
@@ -430,7 +432,8 @@ fun EReadApp(vm: ReaderViewModel, volumeEvents: Flow<Int>, updateSession: AppUpd
             onSelectProfile = vm::selectAiSpeechProfile, onSaveProfile = vm::saveAiSpeechProfile,
             onDeleteProfile = vm::deleteAiSpeechProfile,
             onTestConnection = vm::testAiSpeechConnection,
-            fallbackEnabled = state.aiSpeechFallback, onFallbackEnabled = vm::setAiSpeechFallback)
+            fallbackEnabled = state.aiSpeechFallback, onFallbackEnabled = vm::setAiSpeechFallback,
+            voiceRoles = state.speechRoleReferences(), onSaveProfileWithRoles = vm::saveAiSpeechProfileWithRoles)
         if (showImport) {
             ModalBottomSheet(onDismissRequest = { showImport = false }, containerColor = Paper,
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -485,12 +488,13 @@ fun EReadApp(vm: ReaderViewModel, volumeEvents: Flow<Int>, updateSession: AppUpd
         }
         state.books.firstOrNull { it.id == voiceRolesBookId }?.let { target ->
             BookVoiceRolesDialog(target, { vm.saveBookVoiceRoles(target.id, it) },
-                { voiceRolesBookId = null; selectedRoleText = null }, selectedRoleText, saving = vm.savingBookVoiceRoles)
+                { voiceRolesBookId = null; selectedRoleText = null }, selectedRoleText, saving = vm.savingBookVoiceRoles,
+                profiles = vm.aiSpeechProfiles)
         }
         if (commonVoiceRolesOpen) BookVoiceRolesDialog(
             Book(id = "__common_roles__", title = "通用角色", format = BookFormat.TXT, mode = LibraryMode.NOVEL,
                 chapters = emptyList(), voiceRoles = state.commonVoiceRoles), vm::saveCommonVoiceRoles,
-            { commonVoiceRolesOpen = false }, saving = vm.savingBookVoiceRoles)
+            { commonVoiceRolesOpen = false }, saving = vm.savingBookVoiceRoles, profiles = vm.aiSpeechProfiles)
         if (vm.rebuildingContents) {
             AlertDialog(onDismissRequest = {}, confirmButton = {}, title = { Text("正在更新目录") },
                 text = { Text("正在迁移阅读位置、书签和笔记") })

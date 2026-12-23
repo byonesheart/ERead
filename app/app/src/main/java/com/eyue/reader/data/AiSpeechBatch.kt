@@ -63,7 +63,7 @@ internal fun aiSpeechChapterSegments(book: Book, chapterIndex: Int): Sequence<Re
 /** Only speaker inference is sequential; the resulting chapter seeds are immutable during parallel work. */
 internal suspend fun aiSpeechChapterSeeds(book: Book, config: AiSpeechConfig, chapters: Set<Int>,
     commonRoles: List<BookVoiceRole>, cache: AiSpeechCache? = null): Map<Int, String?> {
-    if (!config.activeRolePromptEnabled || chapters.isEmpty()) return emptyMap()
+    if (chapters.isEmpty()) return emptyMap()
     return aiSpeechRoleChapterSeeds(book, chapters, commonRoles, cache)
 }
 
@@ -91,14 +91,14 @@ internal suspend fun aiSpeechRoleChapterSeeds(book: Book, chapters: Set<Int>,
 internal fun aiSpeechPlannedChapter(book: Book, config: AiSpeechConfig, chapter: Int,
     commonRoles: List<BookVoiceRole>, seedRoleId: String?, checkActive: () -> Unit = {}): Sequence<PlannedAiSpeechChunk> {
     val source = aiSpeechChapterSegments(book, chapter).toList()
-    return if (config.activeRolePromptEnabled) AiSpeechRolePlanner(book.id, book.voiceRoles, commonRoles, checkActive).plan(source, seedRoleId)
-        else aiSpeechChunks(source).map { checkActive(); PlannedAiSpeechChunk(it, "", null) }
+    return AiSpeechRolePlanner(book.id, book.voiceRoles, commonRoles, checkActive).plan(source, seedRoleId)
 }
 
 /** A selected chapter is complete only when all its live-narration chunks have valid cached audio. */
 internal class AiSpeechBatch(
     private val context: Context,
     private val commonRoles: List<BookVoiceRole>? = null,
+    private val profiles: List<AiSpeechConfig> = emptyList(),
     private val synthesize: (suspend (AiSpeechConfig, String, File) -> Unit)? = null
 ) {
     private val speechClient = AiSpeechClient()
@@ -109,9 +109,17 @@ internal class AiSpeechBatch(
         val selected = chapters?.sorted() ?: book.chapters.indices.toList()
         require(selected.isNotEmpty() && selected.all { it in book.chapters.indices }) { "请选择有效章节" }
         val cache = AiSpeechCache(context)
-        val commonRoles = if (config.activeRolePromptEnabled) this@AiSpeechBatch.commonRoles ?: LibraryRepository(context).load().commonVoiceRoles else emptyList()
+        val commonRoles = this@AiSpeechBatch.commonRoles ?: LibraryRepository(context).load().commonVoiceRoles
+        val allProfiles = ((if (profiles.isNotEmpty()) profiles else AiSpeechConfigStore(context).profiles()) + config)
+            .distinctBy { it.id }
         val generation = cache.generation(book.id)
-        val extension = config.audioExtension
+        fun selectedConfig(planned: PlannedAiSpeechChunk) = resolveSpeechConfigForRole(
+            planned.roleId, config, book.voiceRoles, commonRoles, allProfiles)
+        fun cachedRequest(planned: PlannedAiSpeechChunk): AiSpeechCachedRequest {
+            val selected = selectedConfig(planned)
+            return AiSpeechCachedRequest(AiSpeechCache.key(selected, planned.chunk.text, planned.roleInstructions),
+                selected.audioExtension, selected.id)
+        }
         var progress = AiSpeechBatchProgress(book.id, book.title)
         onProgress(progress)
         val seeds = aiSpeechChapterSeeds(book, config, selected.toSet(), commonRoles, cache)
@@ -121,7 +129,8 @@ internal class AiSpeechBatch(
             aiSpeechPlannedChapter(book, config, index, commonRoles, seeds[index]) { active.ensureActive() }.count()
         }
         for ((index, count) in plannedCounts) if (count == 0) {
-            check(cache.recordPlannedChapterCompletion(book, config, index, commonRoles, seeds[index], emptyList(), generation)) {
+            check(cache.recordPlannedChapterCompletion(book, config, index, commonRoles, seeds[index], emptyList(),
+                generation, allProfiles, emptyList())) {
                 "AI 语音缓存已清理，转化已停止"
             }
         }
@@ -144,34 +153,36 @@ internal class AiSpeechBatch(
             checkGeneration(cache, book.id, generation)
             val chapterContext = currentCoroutineContext()
             val chunks = aiSpeechPlannedChapter(book, config, index, commonRoles, seeds[index]) { chapterContext.ensureActive() }.toList()
-            val keys = chunks.map { AiSpeechCache.key(config, it.chunk.text, it.roleInstructions) }
-            val complete = keys.all { cache.find(book.id, it, extension) != null }
+            val requests = chunks.map(::cachedRequest)
+            val complete = requests.all { cache.find(book.id, it.key, it.extension) != null }
             checkGeneration(cache, book.id, generation)
             reportChapter(index, 0, count)
             if (complete) {
-                check(cache.recordPlannedChapterCompletion(book, config, index, commonRoles, seeds[index], keys, generation)) {
+                check(cache.recordPlannedChapterCompletion(book, config, index, commonRoles, seeds[index],
+                    requests.map { it.key }, generation, allProfiles, requests)) {
                     "AI 语音缓存已清理，转化已停止"
                 }
                 reportChapter(index, count, count, complete = true)
                 return
             }
             var completed = 0
-            for (planned in chunks) {
+            for ((position, planned) in chunks.withIndex()) {
                 currentCoroutineContext().ensureActive()
                 checkGeneration(cache, book.id, generation)
                 val chunk = planned.chunk
                 val rolePrompt = planned.roleInstructions
-                val key = AiSpeechCache.key(config, chunk.text, rolePrompt)
-                val temporary = File(context.cacheDir, "speech-batch-${UUID.randomUUID()}.$extension")
+                val selected = selectedConfig(planned)
+                val request = requests[position]
+                val temporary = File(context.cacheDir, "speech-batch-${UUID.randomUUID()}.${selected.audioExtension}")
                 try {
                     batchSpeechRequests.withPermit {
                         currentCoroutineContext().ensureActive()
                         checkGeneration(cache, book.id, generation)
-                        if (synthesize == null) speechClient.synthesize(config, chunk.text, temporary, rolePrompt)
-                        else synthesize.invoke(config, chunk.text, temporary)
+                        if (synthesize == null) speechClient.synthesize(selected, chunk.text, temporary, rolePrompt)
+                        else synthesize.invoke(selected, chunk.text, temporary)
                     }
                     currentCoroutineContext().ensureActive()
-                    if (cache.commit(book.id, key, extension, temporary, generation, overwrite = true) == null) {
+                    if (cache.commit(book.id, request.key, request.extension, temporary, generation, overwrite = true) == null) {
                         throw IOException("AI 语音缓存已清理，转化已停止")
                     }
                 } finally {
@@ -181,7 +192,9 @@ internal class AiSpeechBatch(
                 checkGeneration(cache, book.id, generation)
                 completed++
                 if (completed == count) check(cache.recordPlannedChapterCompletion(book, config, index,
-                    commonRoles, seeds[index], keys, generation)) { "AI 语音缓存已清理，转化已停止" }
+                    commonRoles, seeds[index], requests.map { it.key }, generation, allProfiles, requests)) {
+                    "AI 语音缓存已清理，转化已停止"
+                }
                 reportChapter(index, completed, count, complete = completed == count)
             }
         }

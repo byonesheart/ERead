@@ -109,8 +109,12 @@ class AiSpeechConfig(val url: String, val key: String, val model: String, val vo
     }
     override fun toString() = "AiSpeechConfig(redacted)"
     fun request(text: String, roleInstructions: String = ""): ByteArray {
-        val effectiveInstructions = listOf(instructions, if (activeRolePromptEnabled) roleInstructions else "")
-            .filter { it.isNotBlank() }.joinToString("\n\n")
+        val matchedRole = roleInstructions.takeIf { activeRolePromptEnabled && it.isNotBlank() }
+        val effectiveInstructions = if (matchedRole != null) {
+            listOf(matchedRole, instructions.takeIf(String::isNotBlank)?.let {
+                "通用朗读风格（不得覆盖本段角色音色）：\n$it"
+            }).filterNotNull().joinToString("\n\n")
+        } else instructions.takeIf(String::isNotBlank).orEmpty()
         val request = JSONObject()
         if (protocol != SpeechApiProtocol.DEEPSEEK) request.put("model", model)
         when (protocol) {

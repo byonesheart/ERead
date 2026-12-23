@@ -19,6 +19,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.eyue.reader.data.Book
 import com.eyue.reader.data.BookVoiceRole
+import com.eyue.reader.data.AiSpeechConfig
 import com.eyue.reader.data.addName
 import com.eyue.reader.data.VoiceRoleKind
 
@@ -43,7 +44,8 @@ internal fun rolePatternWithName(name: String, pattern: String): String = when {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BookVoiceRolesDialog(book: Book, onSave: (List<BookVoiceRole>) -> Unit, onDismiss: () -> Unit,
-                                  selectedText: String? = null, saving: Boolean = false) {
+                                  selectedText: String? = null, saving: Boolean = false,
+                                  profiles: List<AiSpeechConfig> = emptyList()) {
     var assigning by remember(book.id, selectedText) { mutableStateOf(selectedText != null) }
     var selection by remember(book.id, selectedText) { mutableStateOf(selectedText.orEmpty()) }
     var target by remember { mutableStateOf(RoleTextTarget.NAME) }
@@ -67,12 +69,17 @@ internal fun BookVoiceRolesDialog(book: Book, onSave: (List<BookVoiceRole>) -> U
         ?: newRoleText?.takeIf { creating && it.first == RoleTextTarget.SCENE }?.second.orEmpty()) }
     var enabled by remember(editingKey) { mutableStateOf(original?.enabled ?: true) }
     var kind by remember(editingKey) { mutableStateOf(original?.kind ?: VoiceRoleKind.CHARACTER) }
+    var speechProfileId by remember(editingKey) {
+        mutableStateOf(original?.speechProfileId?.takeIf { id -> profiles.any { it.id == id } })
+    }
+    var voiceProfileMenu by remember { mutableStateOf(false) }
     val draft = runCatching {
         require(book.voiceRoles.none { it.id != original?.id && it.name == name.trim() }) {
             "该名字已存在，请选择已有角色"
         }
         BookVoiceRole(name.trim(), rolePatternWithName(name.trim(), pattern), voice, description, scenes,
-            original?.aliases.orEmpty(), original?.id ?: "new-role-draft", enabled = enabled, kind = kind)
+            original?.aliases.orEmpty(), original?.id ?: "new-role-draft", enabled = enabled, kind = kind,
+            speechProfileId = speechProfileId)
     }
     val configuration = LocalConfiguration.current
     val dialogWidth = (configuration.screenWidthDp.dp - 32.dp).coerceIn(1.dp, 560.dp)
@@ -137,6 +144,25 @@ internal fun BookVoiceRolesDialog(book: Book, onSave: (List<BookVoiceRole>) -> U
                         maxLines = 3, modifier = Modifier.fillMaxWidth().testTag("role_regex"))
                     OutlinedTextField(voice, { voice = it }, label = { Text("音色") },
                         maxLines = 4, modifier = Modifier.fillMaxWidth().testTag("role_voice"))
+                    Text("语音模型", style = MaterialTheme.typography.labelLarge)
+                    Box {
+                        OutlinedButton(onClick = { voiceProfileMenu = true }, modifier = Modifier.fillMaxWidth().testTag("role_speech_profile")) {
+                            Text(speechProfileId?.let { id -> profiles.firstOrNull { it.id == id }?.name } ?: "跟随当前朗读配置",
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        DropdownMenu(voiceProfileMenu, { voiceProfileMenu = false }) {
+                            DropdownMenuItem(text = { Text("跟随当前朗读配置") }, onClick = {
+                                speechProfileId = null; voiceProfileMenu = false
+                            }, modifier = Modifier.testTag("role_speech_profile_current"))
+                            profiles.forEach { profile ->
+                                DropdownMenuItem(text = { Text(profile.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    onClick = { speechProfileId = profile.id; voiceProfileMenu = false },
+                                    modifier = Modifier.testTag("role_speech_profile_${profile.id}"))
+                            }
+                        }
+                    }
+                    Text("匹配到该角色时使用所选的已保存配置；未选择时跟随当前朗读配置。",
+                        style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(description, { description = it }, label = { Text("角色描述") },
                         maxLines = 5, modifier = Modifier.fillMaxWidth().testTag("role_description"))
                     OutlinedTextField(scenes, { scenes = it }, label = { Text("角色场景") },
@@ -148,13 +174,16 @@ internal fun BookVoiceRolesDialog(book: Book, onSave: (List<BookVoiceRole>) -> U
                     draft.exceptionOrNull()?.message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 } else {
                     Text((if (book.id == "__common_roles__") "适用于全部小说；" else "仅保存至本书；") +
-                        "需在 AI 配置中开启角色提示词。每个角色五项信息合计最多 3000 字。",
+                        "对话会在前后最多五段内快速匹配角色；每个角色五项信息合计最多 3000 字。",
                         style = MaterialTheme.typography.bodySmall)
                     book.voiceRoles.forEach { role ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             OutlinedButton(onClick = { editing = role }, modifier = Modifier.weight(1f).testTag("role_edit_${role.id}")) {
                                 Text(role.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(if (role.kind == VoiceRoleKind.NARRATOR) " · 旁白" else " · 角色",
+                                Text((if (role.kind == VoiceRoleKind.NARRATOR) " · 旁白" else " · 角色") +
+                                    " · " + (role.speechProfileId?.let { id ->
+                                        profiles.firstOrNull { it.id == id }?.name ?: "配置已不存在"
+                                    } ?: "跟随当前"),
                                     style = MaterialTheme.typography.labelSmall, maxLines = 1,
                                     modifier = Modifier.testTag("role_kind_label_${role.id}"))
                             }

@@ -145,6 +145,7 @@ internal fun ReaderScreen(
     onGenerateSpeech: ((Set<Int>) -> Unit)? = null,
     speechGenerationBusy: Boolean = false,
     speechCacheConfig: AiSpeechConfig? = null,
+    speechCacheProfiles: List<AiSpeechConfig> = emptyList(),
     speechCacheRevision: Int = 0,
     onResetDefaults: () -> Unit = {},
     onReplaceMatch: ((ReaderSearchResult, String, String) -> Unit)? = null,
@@ -1904,7 +1905,8 @@ internal fun ReaderScreen(
         ReaderPanel.FONTS -> ReaderFontSettings(settings, onSettings, { panel = ReaderPanel.INTERFACE; onImportFont() }, { panel = ReaderPanel.INTERFACE })
         ReaderPanel.SPACING -> ReaderSpacingSettings(settings, onSettings, { panel = null })
         ReaderPanel.CONTENTS -> {
-            val speechStatus = rememberSpeechCacheStatus(importedBook, speechCacheConfig, speechCacheRevision, commonVoiceRoles)
+            val speechStatus = rememberSpeechCacheStatus(importedBook, speechCacheConfig, speechCacheRevision, commonVoiceRoles,
+                speechCacheProfiles)
             ReaderContentsPanel(book, chapterIndex, pageIndex, settings, { panel = null },
             onChapterRules = if (book.mode == LibraryMode.NOVEL) onChapterRules else null,
             onGenerateSpeech = onGenerateSpeech,
