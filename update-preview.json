@@ -1,13 +1,13 @@
 {
-  "versionCode": 133,
-  "versionName": "1.12.1-beta.3",
+  "versionCode": 135,
+  "versionName": "1.12.2-beta.1",
   "prerelease": true,
-  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.12.1-beta.3",
-  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.12.1-beta.3/ERead-1.12.1-beta.3-release.apk",
+  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.12.2-beta.1",
+  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.12.2-beta.1/ERead-1.12.2-beta.1-release.apk",
   "mirrors": [],
   "changelog": [
-    "每个角色可以选择一个已保存的 AI 语音配置；一个配置可关联多个角色，同一角色只能关联一个配置。",
-    "朗读对话时在最多五段的上下文中快速匹配角色，并使用该角色对应的配置；角色提示词只加入本次实际匹配到的角色音色。",
+    "修复部分 EPUB 在拖动全书进度条后卡住、无法再次拖动或继续阅读的问题。",
+    "优化大量章节 EPUB 的进度定位，减少快速拖动时的卡顿。",
     "更多功能请自行体验。"
   ]
 }
