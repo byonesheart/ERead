@@ -1,26 +1,25 @@
 {
-  "versionCode": 124,
-  "versionName": "1.11.36",
-  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.11.36",
-  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.11.36/ERead-1.11.36-release.apk",
+  "versionCode": 130,
+  "versionName": "1.12.0",
+  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.12.0",
+  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.12.0/ERead-1.12.0-release.apk",
   "mirrors": [
     {
       "name": "百度网盘",
-      "url": "https://pan.baidu.com/s/1v7vUypQdow27QdiY3CIo_g?pwd=READ",
+      "url": "https://pan.baidu.com/s/135bEWIygCU4rSdEJ9HVa6w?pwd=READ",
       "extractionCode": "READ"
     },
     {
       "name": "夸克网盘",
-      "url": "https://pan.quark.cn/s/0310a336fffd",
-      "extractionCode": "vXy5"
+      "url": "https://pan.quark.cn/s/f1990193f9e2",
+      "extractionCode": "h7eQ"
     }
   ],
   "changelog": [
-    "笔墨主题默认使用「江上清晨」阅读背景，可在界面设置中切换纸色或导入图片。软件界面跟随系统字体。",
-    "贡献者按行展示头像、名字和简介，点击可访问个人主页。",
-    "横屏阅读时书签、界面及设置在右半屏打开，非同步朗读可一键回到朗读点。",
-    "图片与 PDF 支持适应屏幕宽度或长度，超出屏幕的部分可继续翻页。",
-    "更新应用图标，优化本地扫描、云备份检查、全文搜索和进度保存，修复部分设备打开书籍时闪退的问题。",
+    "AI 语音配置改为匹配各供应商原生 TTS 接口，支持 OpenAI 兼容、MiMo、DeepSeek、Gemini、ElevenLabs 与 Azure OpenAI。",
+    "新增 DeepSeek 原生语音，支持 API 密钥、声音 ID 和 WAV 输出；常见供应商可快速填入接口地址、模型与声音，并可直接测试连接。",
+    "移除配置页单独的 MiMo 按钮，MiMo 与 DeepSeek 均可在常见供应商中选择；各协议分别处理鉴权、请求字段与响应音频。",
+    "优化语音提示词、角色音色开关、失败重试与系统语音回退。",
     "更多功能请自行体验。"
   ]
 }

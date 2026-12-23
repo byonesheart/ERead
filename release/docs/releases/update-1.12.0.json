@@ -1,0 +1,25 @@
+{
+  "versionCode": 130,
+  "versionName": "1.12.0",
+  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.12.0",
+  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.12.0/ERead-1.12.0-release.apk",
+  "mirrors": [
+    {
+      "name": "百度网盘",
+      "url": "https://pan.baidu.com/s/135bEWIygCU4rSdEJ9HVa6w?pwd=READ",
+      "extractionCode": "READ"
+    },
+    {
+      "name": "夸克网盘",
+      "url": "https://pan.quark.cn/s/f1990193f9e2",
+      "extractionCode": "h7eQ"
+    }
+  ],
+  "changelog": [
+    "AI 语音配置改为匹配各供应商原生 TTS 接口，支持 OpenAI 兼容、MiMo、DeepSeek、Gemini、ElevenLabs 与 Azure OpenAI。",
+    "新增 DeepSeek 原生语音，支持 API 密钥、声音 ID 和 WAV 输出；常见供应商可快速填入接口地址、模型与声音，并可直接测试连接。",
+    "移除配置页单独的 MiMo 按钮，MiMo 与 DeepSeek 均可在常见供应商中选择；各协议分别处理鉴权、请求字段与响应音频。",
+    "优化语音提示词、角色音色开关、失败重试与系统语音回退。",
+    "更多功能请自行体验。"
+  ]
+}
