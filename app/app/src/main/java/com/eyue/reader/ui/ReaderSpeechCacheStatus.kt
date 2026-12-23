@@ -26,13 +26,13 @@ internal fun readerSpeechCacheStatus(book: Book, cached: AiSpeechChapterCacheSta
 
 @Composable
 internal fun rememberSpeechCacheStatus(book: Book, config: AiSpeechConfig?, revision: Int,
-    commonRoles: List<BookVoiceRole>? = null): ReaderSpeechCacheStatus {
+    commonRoles: List<BookVoiceRole>? = null, profiles: List<AiSpeechConfig> = emptyList()): ReaderSpeechCacheStatus {
     val context = LocalContext.current
-    val completed by produceState(ReaderSpeechCacheStatus(), book.id, book.contentVersion, book.chapters, book.voiceRoles, commonRoles, config, revision) {
+    val completed by produceState(ReaderSpeechCacheStatus(), book.id, book.contentVersion, book.chapters, book.voiceRoles, commonRoles, config, profiles, revision) {
         value = ReaderSpeechCacheStatus()
         if (book.mode == LibraryMode.NOVEL && !book.cloudOnly) {
             value = try { withContext(Dispatchers.IO) {
-                val cached = AiSpeechCache(context).chapterCacheStatus(book, config, commonRoles)
+                val cached = AiSpeechCache(context).chapterCacheStatus(book, config, commonRoles, profiles)
                 readerSpeechCacheStatus(book, cached)
             } }
             catch (cancelled: CancellationException) { throw cancelled }

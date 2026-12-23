@@ -1,25 +1,24 @@
 {
-  "versionCode": 130,
-  "versionName": "1.12.0",
-  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.12.0",
-  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.12.0/ERead-1.12.0-release.apk",
+  "versionCode": 134,
+  "versionName": "1.12.1",
+  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.12.1",
+  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.12.1/ERead-1.12.1-release.apk",
   "mirrors": [
     {
       "name": "百度网盘",
-      "url": "https://pan.baidu.com/s/135bEWIygCU4rSdEJ9HVa6w?pwd=READ",
+      "url": "https://pan.baidu.com/s/1IkGW6u0E0bCkGMM7Srr6_A?pwd=READ",
       "extractionCode": "READ"
     },
     {
       "name": "夸克网盘",
-      "url": "https://pan.quark.cn/s/f1990193f9e2",
-      "extractionCode": "h7eQ"
+      "url": "https://pan.quark.cn/s/80633ea30033",
+      "extractionCode": "SuzY"
     }
   ],
   "changelog": [
-    "AI 语音配置改为匹配各供应商原生 TTS 接口，支持 OpenAI 兼容、MiMo、DeepSeek、Gemini、ElevenLabs 与 Azure OpenAI。",
-    "新增 DeepSeek 原生语音，支持 API 密钥、声音 ID 和 WAV 输出；常见供应商可快速填入接口地址、模型与声音，并可直接测试连接。",
-    "移除配置页单独的 MiMo 按钮，MiMo 与 DeepSeek 均可在常见供应商中选择；各协议分别处理鉴权、请求字段与响应音频。",
-    "优化语音提示词、角色音色开关、失败重试与系统语音回退。",
+    "每个角色可以选择一个已保存的 AI 语音配置；一个配置可关联多个角色，同一角色只能关联一个配置。朗读与批量语音缓存会按实际匹配角色的配置处理。",
+    "朗读对话时先使用软件现有规则判断对话，再在最多五段的上下文中匹配角色，并应用该角色的配置与音色提示词。",
+    "修复 MiMo 预置音色的接口参数问题，恢复连接测试和朗读；支持删除已保存的 AI 语音配置。",
     "更多功能请自行体验。"
   ]
 }

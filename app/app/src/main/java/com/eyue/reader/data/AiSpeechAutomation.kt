@@ -58,17 +58,19 @@ internal object AiSpeechAutomation {
     internal const val KEY_TITLE = "title"
     internal const val KEY_ERROR = "error"
 
-    internal fun request(context: Context, book: Book, config: AiSpeechConfig, chapters: Set<Int>?): OneTimeWorkRequest {
+    internal fun request(context: Context, book: Book, config: AiSpeechConfig, chapters: Set<Int>?,
+        profiles: List<AiSpeechConfig> = AiSpeechConfigStore(context).profiles()): OneTimeWorkRequest {
         require(book.mode == LibraryMode.NOVEL && !book.cloudOnly) { "请先下载小说正文" }
         val selected = chapters?.sorted() ?: book.chapters.indices.toList()
         require(selected.isNotEmpty() && selected.all { it in book.chapters.indices }) { "请选择有效章节" }
         val planId = UUID.randomUUID().toString()
-        val commonRoles = if (config.activeRolePromptEnabled) LibraryRepository(context).load().commonVoiceRoles else emptyList()
+        val commonRoles = LibraryRepository(context).load().commonVoiceRoles
+        val allProfiles = (profiles + config).distinctBy { it.id }
         writePlan(context, planId, selected.toSet())
         return OneTimeWorkRequestBuilder<AiSpeechConversionWorker>()
             .setInputData(workDataOf(KEY_BOOK to book.id, KEY_TITLE to book.title.take(600),
                 KEY_PROFILE to config.id, KEY_CONFIG to AiSpeechCache.configurationIdentity(config), KEY_PLAN to planId,
-                KEY_VERSION to book.contentVersion, KEY_ROLES to AiSpeechCache.rolesDigest(book, config, commonRoles)))
+                KEY_VERSION to book.contentVersion, KEY_ROLES to AiSpeechCache.rolesDigest(book, config, commonRoles, allProfiles)))
             .addTag(TAG).addTag(BOOK_TAG + book.id).addTag(TITLE_TAG + book.title.take(600)).addTag(PLAN_TAG + planId)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST).build()
@@ -159,6 +161,7 @@ internal object AiSpeechAutomation {
 internal suspend fun runAiSpeechConversion(context: Context, input: Data,
     loadBook: (String) -> Book? = { id -> LibraryRepository(context).load().books.find { it.id == id } },
     loadConfig: (String) -> AiSpeechConfig? = { id -> AiSpeechConfigStore(context).profiles().find { it.id == id } },
+    loadProfiles: () -> List<AiSpeechConfig> = { AiSpeechConfigStore(context).profiles() },
     synthesize: (suspend (AiSpeechConfig, String, File) -> Unit)? = null,
     onProgress: suspend (AiSpeechBatchProgress) -> Unit): AiSpeechBatchProgress = AiSpeechAutomation.withConversionSlot { withContext(Dispatchers.IO) {
     val bookId = requireNotNull(input.getString(AiSpeechAutomation.KEY_BOOK)) { "AI 语音任务缺少书籍" }
@@ -166,15 +169,16 @@ internal suspend fun runAiSpeechConversion(context: Context, input: Data,
     require(book.contentVersion == input.getInt(AiSpeechAutomation.KEY_VERSION, -1)) { "书籍正文或目录已修改，请重新选择章节转化" }
     val profile = requireNotNull(input.getString(AiSpeechAutomation.KEY_PROFILE)) { "AI 语音任务缺少配置" }
     val config = requireNotNull(loadConfig(profile)) { "AI 语音配置已删除，请重新转化" }
+    val profiles = (loadProfiles() + config).distinctBy { it.id }
     require(AiSpeechCache.configurationIdentity(config) == input.getString(AiSpeechAutomation.KEY_CONFIG)) { "AI 语音配置已修改，请重新转化" }
-    val commonRoles = if (config.activeRolePromptEnabled) LibraryRepository(context).load().commonVoiceRoles else emptyList()
-    require(input.getString(AiSpeechAutomation.KEY_ROLES) == AiSpeechCache.rolesDigest(book, config, commonRoles)) {
+    val commonRoles = LibraryRepository(context).load().commonVoiceRoles
+    require(input.getString(AiSpeechAutomation.KEY_ROLES) == AiSpeechCache.rolesDigest(book, config, commonRoles, profiles)) {
         "角色音色已修改，请重新转化"
     }
     val plan = AiSpeechAutomation.planFile(context, requireNotNull(input.getString(AiSpeechAutomation.KEY_PLAN)))
     val array = JSONObject(plan.readFully().toString(Charsets.UTF_8)).getJSONArray("chapters")
     val selected = (0 until array.length()).map { array.getInt(it) }.toSet()
-    AiSpeechBatch(context, commonRoles, synthesize).generate(book, config, selected, onProgress)
+    AiSpeechBatch(context, commonRoles, profiles, synthesize).generate(book, config, selected, onProgress)
 } }
 
 class AiSpeechConversionWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {

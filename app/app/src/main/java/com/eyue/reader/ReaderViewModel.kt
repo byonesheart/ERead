@@ -1489,13 +1489,46 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                     val cache = AiSpeechCache(getApplication())
                     val snapshot = state
                     snapshot.books.filter { it.mode == LibraryMode.NOVEL && !it.cloudOnly && cache.bytes(it.id) > 0 }.forEach {
-                        cache.chapterCacheStatus(it, previous, snapshot.commonVoiceRoles)
+                        cache.chapterCacheStatus(it, previous, snapshot.commonVoiceRoles, aiSpeechProfiles)
                     }
                 }
                 withContext(Dispatchers.IO) { aiSpeechStore.save(config) }
                 refreshAiSpeechConfiguration()
                 changed(state.copy(speechEngine = SpeechEngine.AI))
                 message = "AI 语音配置已保存"
+            } catch (error: CancellationException) { throw error }
+              catch (error: Exception) { message = error.message ?: "AI 语音配置未保存" }
+        }
+    }
+
+    fun saveAiSpeechProfileWithRoles(config: AiSpeechConfig, roleIds: Set<String>) {
+        viewModelScope.launch {
+            try {
+                val snapshot = state
+                val selected = roleIds.map { id -> snapshot.speechRoleReferences().firstOrNull { it.role.id == id } ?: error("角色已不存在，请返回列表重试") }
+                val savedProfileIds = aiSpeechProfiles.map { it.id }.toSet() + config.id
+                selected.firstOrNull {
+                    !it.role.speechProfileId.isNullOrBlank() && it.role.speechProfileId != config.id &&
+                        it.role.speechProfileId in savedProfileIds
+                }?.let {
+                    error("角色《${it.role.name}》已配对到其他语音配置，一个角色只能使用一个配置")
+                }
+                stopAllAiSpeechConversions()
+                withContext(Dispatchers.IO) { aiSpeechStore.save(config) }
+                fun assigned(roles: List<BookVoiceRole>) = roles.map { role ->
+                    when {
+                        role.id in roleIds -> role.copy(speechProfileId = config.id)
+                        role.speechProfileId == config.id -> role.copy(speechProfileId = null)
+                        else -> role
+                    }
+                }
+                changed(snapshot.copy(commonVoiceRoles = assigned(snapshot.commonVoiceRoles),
+                    books = snapshot.books.map { book -> if (book.voiceRoles.isEmpty()) book else book.copy(voiceRoles = assigned(book.voiceRoles)) },
+                    speechEngine = SpeechEngine.AI))
+                persistNow()
+                refreshAiSpeechConfiguration()
+                aiSpeechCacheRevision++
+                message = "AI 语音配置和角色配对已保存"
             } catch (error: CancellationException) { throw error }
               catch (error: Exception) { message = error.message ?: "AI 语音配置未保存" }
         }
@@ -1509,6 +1542,27 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                 changed(state.copy(speechEngine = SpeechEngine.AI))
             } catch (error: CancellationException) { throw error }
               catch (error: Exception) { message = error.message ?: "AI 语音配置切换失败" }
+        }
+    }
+
+    fun deleteAiSpeechProfile(id: String) {
+        viewModelScope.launch {
+            try {
+                stopAllAiSpeechConversions()
+                withContext(Dispatchers.IO) { aiSpeechStore.delete(id) }
+                fun unassigned(roles: List<BookVoiceRole>) = roles.map {
+                    if (it.speechProfileId == id) it.copy(speechProfileId = null) else it
+                }
+                val updated = state.copy(commonVoiceRoles = unassigned(state.commonVoiceRoles),
+                    books = state.books.map { book -> if (book.voiceRoles.isEmpty()) book else book.copy(voiceRoles = unassigned(book.voiceRoles)) })
+                changed(updated)
+                persistNow()
+                refreshAiSpeechConfiguration()
+                if (aiSpeechConfig == null) changed(state.copy(speechEngine = SpeechEngine.SYSTEM))
+                aiSpeechCacheRevision++
+                message = "AI 语音配置已删除"
+            } catch (error: CancellationException) { throw error }
+              catch (error: Exception) { message = error.message ?: "AI 语音配置删除失败" }
         }
     }
 

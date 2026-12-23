@@ -8,13 +8,13 @@
 
 ## 下载方式
 
-当前版本：**1.12.0 正式版**，适用 Android 8.0 及以上。下载 APK 后安装即可使用。
+当前版本：**1.12.1 正式版**，适用 Android 8.0 及以上。下载 APK 后安装即可使用。
 
 | 渠道 | 下载链接 | 提取码 |
 | --- | --- | --- |
-| GitHub Releases | [下载 1.12.0 正式版](https://github.com/byonesheart/ERead/releases/tag/v1.12.0) | 无 |
-| 百度网盘 | [点击下载](https://pan.baidu.com/s/135bEWIygCU4rSdEJ9HVa6w?pwd=READ) | `READ` |
-| 夸克网盘 | [点击下载](https://pan.quark.cn/s/f1990193f9e2) | `h7eQ` |
+| GitHub Releases | [下载 1.12.1 正式版](https://github.com/byonesheart/ERead/releases/tag/v1.12.1) | 无 |
+| 百度网盘 | [点击下载](https://pan.baidu.com/s/1IkGW6u0E0bCkGMM7Srr6_A?pwd=READ) | `READ` |
+| 夸克网盘 | [点击下载](https://pan.quark.cn/s/80633ea30033) | `SuzY` |
 
 ## 贡献者
 

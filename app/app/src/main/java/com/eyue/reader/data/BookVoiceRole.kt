@@ -15,7 +15,8 @@ data class BookVoiceRole(
     val aliases: List<String> = emptyList(),
     val id: String = UUID.randomUUID().toString(),
     val enabled: Boolean = true,
-    val kind: VoiceRoleKind = VoiceRoleKind.CHARACTER
+    val kind: VoiceRoleKind = VoiceRoleKind.CHARACTER,
+    val speechProfileId: String? = null
 ) {
     val characterCount: Int get() = listOf(name, nameRegex, voice, description, scenes).sumOf { it.codePointCount(0, it.length) }
     init {
@@ -25,13 +26,36 @@ data class BookVoiceRole(
     }
     internal fun toJson() = JSONObject().put("id", id).put("name", name).put("nameRegex", nameRegex)
         .put("voice", voice).put("description", description).put("scenes", scenes).put("aliases", JSONArray(aliases))
-        .put("enabled", enabled).put("kind", kind.name)
+        .put("enabled", enabled).put("kind", kind.name).apply {
+            speechProfileId?.takeIf(String::isNotBlank)?.let { put("speechProfileId", it) }
+        }
     companion object {
         internal fun fromJson(json: JSONObject) = BookVoiceRole(json.getString("name"), json.getString("nameRegex"),
             json.optString("voice"), json.optString("description"), json.optString("scenes"),
             json.optJSONArray("aliases")?.let { list -> List(list.length()) { list.getString(it) } }.orEmpty(), json.getString("id"),
-            json.optBoolean("enabled", true), runCatching { VoiceRoleKind.valueOf(json.optString("kind", "CHARACTER")) }.getOrDefault(VoiceRoleKind.CHARACTER))
+            json.optBoolean("enabled", true), runCatching { VoiceRoleKind.valueOf(json.optString("kind", "CHARACTER")) }.getOrDefault(VoiceRoleKind.CHARACTER),
+            json.optString("speechProfileId").takeIf(String::isNotBlank))
     }
+}
+
+data class SpeechRoleReference(val ownerId: String?, val ownerTitle: String, val role: BookVoiceRole)
+
+fun LibraryState.speechRoleReferences(): List<SpeechRoleReference> = buildList {
+    commonVoiceRoles.forEach { add(SpeechRoleReference(null, "通用角色", it)) }
+    books.filter { it.mode == LibraryMode.NOVEL }.forEach { book ->
+        book.voiceRoles.forEach { add(SpeechRoleReference(book.id, book.title, it)) }
+    }
+}.distinctBy { it.role.id }
+
+internal fun resolveSpeechConfigForRole(roleId: String?, fallback: AiSpeechConfig, bookRoles: List<BookVoiceRole>,
+    commonRoles: List<BookVoiceRole>, profiles: List<AiSpeechConfig>): AiSpeechConfig {
+    val role = bookRoles.firstOrNull { it.id == roleId } ?: commonRoles.firstOrNull { it.id == roleId }
+    return role?.speechProfileId?.let { id -> profiles.firstOrNull { it.id == id } } ?: fallback
+}
+
+internal fun speechProfilesForRoles(roles: List<BookVoiceRole>, profiles: List<AiSpeechConfig>): List<AiSpeechConfig> {
+    val assigned = roles.filter { it.enabled }.mapNotNull { it.speechProfileId }.toSet()
+    return profiles.filter { it.id in assigned }.sortedBy { it.id }
 }
 
 fun defaultCommonVoiceRoles(): List<BookVoiceRole> = listOf(

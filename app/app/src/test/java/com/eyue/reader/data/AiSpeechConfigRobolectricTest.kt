@@ -79,6 +79,15 @@ class AiSpeechConfigRobolectricTest {
             AiSpeechConfig(config.url, "", config.model, "", "", SpeechApiProtocol.MIMO)
         }
     }
+    @Test fun mimoPresetVoiceDefaultsWhenAnOlderProfileSavedItBlank() {
+        val config = AiSpeechConfig("https://api.xiaomimimo.com/v1", "private-key",
+            "mimo-v2.5-tts", "", protocol = SpeechApiProtocol.MIMO)
+        val body = JSONObject(config.request("原始正文").toString(Charsets.UTF_8))
+        assertEquals("mimo_default", body.getJSONObject("audio").getString("voice"))
+        assertEquals("wav", body.getJSONObject("audio").getString("format"))
+        assertFalse(body.getJSONObject("audio").has("optimize_text_preview"))
+        assertEquals("assistant", body.getJSONArray("messages").getJSONObject(0).getString("role"))
+    }
     @Test fun baseAddressesAreExpandedOnTheSameServerAndFullEndpointsArePreserved() {
         assertEquals("https://voice.example.org/v1/audio/speech", AiSpeechConfig("https://voice.example.org", "", "tts", "voice").endpoint)
         assertEquals("https://voice.example.org/custom/audio/speech", AiSpeechConfig("https://voice.example.org/custom/audio/speech", "", "tts", "voice").endpoint)
@@ -124,20 +133,73 @@ class AiSpeechConfigRobolectricTest {
         file.delete(); File(file.path + ".bak").delete()
         try {
             val store = AiSpeechConfigStore(context) { SecretKeySpec(ByteArray(32) { 5 }, "AES") }
-            val old = AiSpeechConfig("https://api.xiaomimimo.com/v1/audio/speech", "saved-secret", "tts", "voice", id = "existing")
+            val old = AiSpeechConfig("https://voice.example.org/v1/audio/speech", "saved-secret", "tts", "voice", id = "existing")
             store.save(old)
             store.save(AiSpeechConfig("https://other.example/v1", "other-key", "tts", "voice", id = "selected"))
-            val draft = AiSpeechConfig("https://api.xiaomimimo.com/v1", "", "mimo-v2.5-tts", "", protocol = SpeechApiProtocol.MIMO, id = old.id)
+            val draft = AiSpeechConfig("https://voice.example.org/v1", "", "tts", "voice", protocol = SpeechApiProtocol.MIMO, id = old.id)
             val resolved = store.resolve(draft)
             assertEquals("saved-secret", resolved.key)
-            assertEquals("https://api.xiaomimimo.com/v1/chat/completions", resolved.endpoint)
+            assertEquals("https://voice.example.org/v1/chat/completions", resolved.endpoint)
             assertEquals("selected", store.read()?.id)
             assertEquals(SpeechApiProtocol.OPENAI, store.profiles().first { it.id == old.id }.protocol)
             store.save(draft)
             assertEquals("saved-secret", store.read()?.key)
             assertEquals(SpeechApiProtocol.MIMO, store.read()?.protocol)
-            assertEquals("saved-secret", store.resolve(AiSpeechConfig("https://api.xiaomimimo.com/v1/chat/completions", "",
-                "mimo-v2.5-tts", "冰糖", protocol = SpeechApiProtocol.MIMO, id = old.id)).key)
+            assertEquals("saved-secret", store.resolve(AiSpeechConfig("https://voice.example.org/v1/chat/completions", "",
+                "tts", "voice", protocol = SpeechApiProtocol.MIMO, id = old.id)).key)
+        } finally { file.delete(); File(file.path + ".bak").delete() }
+    }
+
+    @Test fun legacyOfficialMimoProfilesUseTheChatVoiceProtocolWithoutChangingPrivateGateways() {
+        val audioSpeech = AiSpeechConfig("https://api.xiaomimimo.com/v1/audio/speech", "saved-secret",
+            "mimo-v2.5-tts", "mimo_default", name = "MiMo", id = "mimo")
+        val migrated = AiSpeechConfig.fromJson(audioSpeech.toJson())
+        assertEquals(SpeechApiProtocol.MIMO, migrated.protocol)
+        assertEquals("https://api.xiaomimimo.com/v1/chat/completions", migrated.endpoint)
+        assertEquals("saved-secret", migrated.key)
+        assertEquals("MiMo", migrated.name)
+        assertEquals("mimo", migrated.id)
+        assertEquals("assistant", JSONObject(migrated.request("正文").toString(Charsets.UTF_8))
+            .getJSONArray("messages").getJSONObject(0).getString("role"))
+
+        val rootAddress = AiSpeechConfig("https://api.xiaomimimo.com/v1", "saved-secret",
+            "mimo-v2.5-tts", "mimo_default", id = "root")
+        assertEquals("https://api.xiaomimimo.com/v1/chat/completions",
+            AiSpeechConfig.fromJson(rootAddress.toJson()).endpoint)
+
+        val privateGateway = AiSpeechConfig("https://voice.example.org/v1", "private-secret",
+            "mimo-v2.5-tts", "mimo_default", id = "private")
+        assertEquals(SpeechApiProtocol.OPENAI, AiSpeechConfig.fromJson(privateGateway.toJson()).protocol)
+        assertEquals("https://voice.example.org/v1/audio/speech",
+            AiSpeechConfig.fromJson(privateGateway.toJson()).endpoint)
+    }
+
+    @Test fun deletingProfilesKeepsOtherSecretsAndSelectsTheNeighborWhenNeeded() {
+        val context = RuntimeEnvironment.getApplication()
+        val file = File(context.filesDir, "ai-speech.encrypted")
+        file.delete(); File(file.path + ".bak").delete()
+        try {
+            val store = AiSpeechConfigStore(context) { SecretKeySpec(ByteArray(32) { 11 }, "AES") }
+            val first = AiSpeechConfig("https://first.example/v1", "first-secret", "tts", "voice", id = "first", name = "第一")
+            val second = AiSpeechConfig("https://second.example/v1", "second-secret", "tts", "voice", id = "second", name = "第二")
+            val third = AiSpeechConfig("https://third.example/v1", "third-secret", "tts", "voice", id = "third", name = "第三")
+            store.save(first); store.save(second); store.save(third)
+            assertEquals("third", store.read()?.id)
+
+            store.delete("third")
+            assertEquals("second", store.read()?.id)
+            assertEquals(listOf("first", "second"), store.profiles().map { it.id })
+            assertEquals("first-secret", store.profiles().first { it.id == "first" }.key)
+            assertEquals("second-secret", store.read()?.key)
+
+            store.delete("first")
+            assertEquals("second", store.read()?.id)
+            store.delete("second")
+            assertNull(store.read())
+            assertTrue(store.profiles().isEmpty())
+            val missing = runCatching { store.delete("second") }.exceptionOrNull()
+            assertTrue(missing is IllegalArgumentException)
+            assertEquals("AI 语音配置不存在", missing?.message)
         } finally { file.delete(); File(file.path + ".bak").delete() }
     }
     @Test fun draftNeverReusesCredentialsAcrossProfilesOriginsOrApiPrefixes() {
@@ -157,12 +219,21 @@ class AiSpeechConfigRobolectricTest {
 
     @Test fun rolePromptIsOptInAndOnlySupportedProtocolsUseRoleDataWhenEnabled() {
         for (protocol in SpeechApiProtocol.entries) {
-            val disabled = AiSpeechConfig("https://voice.example/v1", "", "tts", "voice", "基础朗读风格", protocol)
+            val url = if (protocol == SpeechApiProtocol.AZURE_OPENAI) {
+                "https://voice.openai.azure.com/?api-version=2025-03-01-preview"
+            } else if (protocol == SpeechApiProtocol.GEMINI) {
+                "https://voice.example/v1beta"
+            } else {
+                "https://voice.example/v1"
+            }
+            val disabled = AiSpeechConfig(url, "", "tts", "voice", "基础朗读风格", protocol)
             val enabled = AiSpeechConfig(disabled.url, disabled.key, disabled.model, disabled.voice, disabled.instructions,
                 protocol, rolePromptEnabled = true)
             assertFalse(disabled.rolePromptEnabled)
             assertFalse(disabled.request("正文", "角色敏感资料").toString(Charsets.UTF_8).contains("角色敏感资料"))
-            assertTrue(disabled.request("正文", "角色敏感资料").toString(Charsets.UTF_8).contains("基础朗读风格"))
+            val sendsStyle = protocol == SpeechApiProtocol.OPENAI || protocol == SpeechApiProtocol.MIMO ||
+                protocol == SpeechApiProtocol.AZURE_OPENAI
+            assertEquals(sendsStyle, disabled.request("正文", "角色敏感资料").toString(Charsets.UTF_8).contains("基础朗读风格"))
             assertEquals(enabled.supportsRolePrompt, enabled.request("正文", "角色资料").toString(Charsets.UTF_8).contains("角色资料"))
             assertFalse(AiSpeechConfig.fromJson(disabled.toJson().apply { remove("rolePromptEnabled") }).rolePromptEnabled)
             assertTrue(AiSpeechConfig.fromJson(enabled.toJson()).rolePromptEnabled)

@@ -8,6 +8,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,6 +27,7 @@ import com.eyue.reader.data.AiSpeechConfig
 import com.eyue.reader.data.AiSpeechProviderPresets
 import com.eyue.reader.data.SpeechApiProtocol
 import com.eyue.reader.data.SpeechEngine
+import com.eyue.reader.data.SpeechRoleReference
 import com.eyue.reader.data.requiresApiKey
 import com.eyue.reader.data.resolveAiSpeechConfigDraft
 import kotlinx.coroutines.CancellationException
@@ -50,11 +53,15 @@ internal fun safeAiSpeechTestMessage(message: String, secrets: List<String>): St
     onDismiss: () -> Unit, profiles: List<AiSpeechConfig> = emptyList(), onSelectProfile: (String) -> Unit = {},
     onSaveProfile: ((AiSpeechConfig) -> Unit)? = null,
     onTestConnection: (suspend (AiSpeechConfig) -> String)? = null,
-    fallbackEnabled: Boolean = false, onFallbackEnabled: (Boolean) -> Unit = {}, onBookRoles: (() -> Unit)? = null) {
+    fallbackEnabled: Boolean = false, onFallbackEnabled: (Boolean) -> Unit = {}, onBookRoles: (() -> Unit)? = null,
+    onDeleteProfile: ((String) -> Unit)? = null,
+    voiceRoles: List<SpeechRoleReference> = emptyList(),
+    onSaveProfileWithRoles: ((AiSpeechConfig, Set<String>) -> Unit)? = null) {
     AlertDialog(onDismissRequest = onDismiss, modifier = Modifier.testTag("speech_engine_dialog"), title = { Text("朗读设置") },
         text = { Column {
             SpeechEngineSettings(engine, config, onEngine, onSave, profiles, onSelectProfile, onSaveProfile, onTestConnection,
-                fallbackEnabled, onFallbackEnabled)
+                fallbackEnabled, onFallbackEnabled, onDeleteProfile = onDeleteProfile, voiceRoles = voiceRoles,
+                onSaveProfileWithRoles = onSaveProfileWithRoles)
             if (onBookRoles != null) OutlinedButton(onClick = onBookRoles, modifier = Modifier.fillMaxWidth().testTag("speech_book_roles")) {
                 Text("本书角色音色")
             }
@@ -67,9 +74,13 @@ internal fun safeAiSpeechTestMessage(message: String, secrets: List<String>): St
     profiles: List<AiSpeechConfig> = emptyList(), onSelectProfile: (String) -> Unit = {},
     onSaveProfile: ((AiSpeechConfig) -> Unit)? = null,
     onTestConnection: (suspend (AiSpeechConfig) -> String)? = null,
-    fallbackEnabled: Boolean = false, onFallbackEnabled: (Boolean) -> Unit = {}) {
+    fallbackEnabled: Boolean = false, onFallbackEnabled: (Boolean) -> Unit = {},
+    onDeleteProfile: ((String) -> Unit)? = null,
+    voiceRoles: List<SpeechRoleReference> = emptyList(),
+    onSaveProfileWithRoles: ((AiSpeechConfig, Set<String>) -> Unit)? = null) {
     var showConfig by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(config) }
+    var pendingDeletion by remember { mutableStateOf<AiSpeechConfig?>(null) }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("朗读引擎", style = MaterialTheme.typography.titleSmall)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -105,8 +116,12 @@ internal fun safeAiSpeechTestMessage(message: String, secrets: List<String>): St
         var voice by remember { mutableStateOf(editing?.voice ?: "") }
         var instructions by remember { mutableStateOf(editing?.instructions ?: "") }
         var rolePromptEnabled by remember { mutableStateOf(editing?.rolePromptEnabled ?: false) }
+        var assignedRoleIds by remember(id, voiceRoles) {
+            mutableStateOf(voiceRoles.filter { it.role.speechProfileId == id }.map { it.role.id }.toSet())
+        }
         var providerMenu by remember { mutableStateOf(false) }
         var profileMenu by remember { mutableStateOf(false) }
+        var roleMenu by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
         var testJob by remember { mutableStateOf<Job?>(null) }
         var testGeneration by remember { mutableIntStateOf(0) }
@@ -168,9 +183,22 @@ internal fun safeAiSpeechTestMessage(message: String, secrets: List<String>): St
                     Box {
                         TextButton(onClick = { profileMenu = true }, enabled = profiles.isNotEmpty()) { Text("选择已保存配置") }
                         DropdownMenu(profileMenu, { profileMenu = false }) {
-                            profiles.forEach { profile -> DropdownMenuItem(text = { Text(profile.name) }, onClick = {
-                                clearTest(); profileMenu = false; editing = profile; onSelectProfile(profile.id)
-                            }) }
+                            profiles.forEach { profile ->
+                                DropdownMenuItem(text = {
+                                    Text(profile.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }, trailingIcon = if (onDeleteProfile != null) {
+                                    {
+                                        IconButton(onClick = {
+                                            profileMenu = false
+                                            pendingDeletion = profile
+                                        }, modifier = Modifier.testTag("delete_ai_profile_${profile.id}")) {
+                                            Icon(Icons.Outlined.Delete, "删除配置：${profile.name}")
+                                        }
+                                    }
+                                } else null, onClick = {
+                                    clearTest(); profileMenu = false; editing = profile; onSelectProfile(profile.id)
+                                })
+                            }
                         }
                     }
                     TextButton(onClick = { clearTest(); editing = null; id = UUID.randomUUID().toString(); name = ""; apiKey = ""; rolePromptEnabled = false }) { Text("新建") }
@@ -220,14 +248,14 @@ internal fun safeAiSpeechTestMessage(message: String, secrets: List<String>): St
                 if (protocol != SpeechApiProtocol.DEEPSEEK) OutlinedTextField(model, { clearTest(); model = it }, label = { Text("模型") },
                     singleLine = true, modifier = Modifier.fillMaxWidth().testTag("ai_speech_model"))
                 if (!voiceDesign) OutlinedTextField(voice, { clearTest(); voice = it }, label = { Text(when (protocol) {
-                    SpeechApiProtocol.MIMO -> "预置声音（选填）"
+                    SpeechApiProtocol.MIMO -> "预置声音（留空使用 mimo_default）"
                     SpeechApiProtocol.DEEPSEEK -> "声音 ID（默认 stella）"
                     SpeechApiProtocol.ELEVENLABS -> "声音 ID（必填）"
                     SpeechApiProtocol.GEMINI -> "预置声音"
                     SpeechApiProtocol.AZURE_OPENAI, SpeechApiProtocol.OPENAI -> "声音"
                 }) },
                     supportingText = { when (protocol) {
-                        SpeechApiProtocol.MIMO -> Text("例如：mimo_default、冰糖；留空使用服务默认音色")
+                        SpeechApiProtocol.MIMO -> Text("例如：mimo_default、冰糖、茉莉；旧配置留空时自动使用 mimo_default")
                         SpeechApiProtocol.DEEPSEEK -> Text("可填写 stella、tide；留空使用 stella，格式固定为 WAV")
                         SpeechApiProtocol.ELEVENLABS -> Text("填写 ElevenLabs 的 Voice ID，用于拼接 text-to-speech/{voice_id} 地址")
                         SpeechApiProtocol.GEMINI -> Text("例如：Kore、Aoede；写入 prebuiltVoiceConfig.voiceName")
@@ -245,12 +273,62 @@ internal fun safeAiSpeechTestMessage(message: String, secrets: List<String>): St
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("角色音色加入提示词", style = MaterialTheme.typography.bodyMedium)
-                        Text(if (draft?.supportsRolePrompt != false) "此功能尚不稳定" else "当前供应商无独立角色提示词字段",
+                        Text(if (draft?.supportsRolePrompt != false) "仅加入匹配到的角色音色并暂时覆盖配置默认音色 · 尚不稳定"
+                            else "当前供应商无独立角色提示词字段",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(rolePromptEnabled, { clearTest(); rolePromptEnabled = it },
                         enabled = draft?.supportsRolePrompt != false, modifier = Modifier.testTag("ai_speech_role_prompt"))
                 }
+                Text("绑定角色", style = MaterialTheme.typography.titleSmall)
+                val assignedRoles = assignedRoleIds.mapNotNull { roleId -> voiceRoles.firstOrNull { it.role.id == roleId } }
+                if (assignedRoles.isEmpty()) Text("尚未绑定角色。匹配到已绑定角色时，该角色可使用此配置朗读。",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                assignedRoles.forEach { reference ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(reference.role.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(reference.ownerTitle, style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        IconButton(onClick = { assignedRoleIds = assignedRoleIds - reference.role.id },
+                            modifier = Modifier.size(36.dp).testTag("ai_profile_remove_role_${reference.role.id}")) {
+                            Icon(Icons.Outlined.Close, "从此配置移除角色《${reference.role.name}》")
+                        }
+                    }
+                }
+                val availableRoles = voiceRoles.filter { reference ->
+                    reference.role.id !in assignedRoleIds &&
+                        (reference.role.speechProfileId.isNullOrBlank() || reference.role.speechProfileId == id ||
+                            profiles.none { it.id == reference.role.speechProfileId })
+                }
+                Box {
+                    OutlinedButton(enabled = availableRoles.isNotEmpty(), onClick = { roleMenu = true },
+                        modifier = Modifier.fillMaxWidth().testTag("ai_profile_add_roles")) {
+                        Text(if (availableRoles.isEmpty()) "没有可添加的角色" else "添加角色（${availableRoles.size}）")
+                    }
+                    DropdownMenu(roleMenu, { roleMenu = false }) {
+                        availableRoles.forEach { reference ->
+                            DropdownMenuItem(text = {
+                                Column {
+                                    Text(reference.role.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(reference.ownerTitle, style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }, onClick = {
+                                assignedRoleIds = assignedRoleIds + reference.role.id
+                                roleMenu = false
+                            }, modifier = Modifier.testTag("ai_profile_add_role_${reference.role.id}"))
+                        }
+                    }
+                }
+                val unavailable = voiceRoles.count {
+                    it.role.id !in assignedRoleIds && !it.role.speechProfileId.isNullOrBlank() &&
+                        it.role.speechProfileId != id && profiles.any { profile -> profile.id == it.role.speechProfileId }
+                }
+                Text("一个配置可绑定多个角色；已被其他配置绑定的角色不会出现在添加列表。" +
+                    if (unavailable > 0) "当前有 $unavailable 个角色已配对到其他配置。" else "",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (error != null) Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 if (onTestConnection != null) {
                     OutlinedButton(enabled = draft != null && !missingKey && !testing, modifier = Modifier.fillMaxWidth().testTag("ai_speech_test"), onClick = {
@@ -280,8 +358,22 @@ internal fun safeAiSpeechTestMessage(message: String, secrets: List<String>): St
         }, confirmButton = { TextButton(enabled = error == null, onClick = {
             val saved = AiSpeechConfig(url.trim(), apiKey.trim(), model.trim(), voice.trim(), instructions.trim(), protocol, name.trim(), id, rolePromptEnabled)
             clearTest()
-            if (onSaveProfile != null) onSaveProfile(saved) else onSave(url, apiKey, model, voice, instructions)
+            if (onSaveProfileWithRoles != null) onSaveProfileWithRoles(saved, assignedRoleIds)
+            else if (onSaveProfile != null) onSaveProfile(saved) else onSave(url, apiKey, model, voice, instructions)
             showConfig = false
         }) { Text("保存并启用") } }, dismissButton = { TextButton(onClick = { clearTest(); showConfig = false }) { Text("取消") } })
+    }
+    pendingDeletion?.let { profile ->
+        AlertDialog(onDismissRequest = { pendingDeletion = null },
+            modifier = Modifier.testTag("delete_ai_profile_confirm"),
+            title = { Text("删除 AI 语音配置") },
+            text = { Text("将删除“${profile.name}”及其保存在本机的 API 密钥；绑定到该配置的角色会恢复为跟随当前朗读配置。删除后无法恢复。") },
+            confirmButton = { TextButton(modifier = Modifier.testTag("delete_ai_profile_confirm_button"), onClick = {
+                pendingDeletion = null
+                onDeleteProfile?.invoke(profile.id)
+                if (config?.id == profile.id || editing?.id == profile.id) showConfig = false
+            }) { Text("删除") } },
+            dismissButton = { TextButton(modifier = Modifier.testTag("delete_ai_profile_cancel_button"),
+                onClick = { pendingDeletion = null }) { Text("取消") } })
     }
 }

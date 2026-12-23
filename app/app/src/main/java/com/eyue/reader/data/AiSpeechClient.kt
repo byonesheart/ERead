@@ -75,7 +75,8 @@ internal class AiSpeechClient(private val client: OkHttpClient = defaultClient()
                             if (!response.isSuccessful) throw responseError(response, config)
                             val body = response.body ?: throw IOException("AI 语音没有返回音频")
                             val type = body.contentType()
-                            if (config.protocol != SpeechApiProtocol.MIMO && (type?.type == "text" ||
+                            if (config.protocol != SpeechApiProtocol.MIMO && config.protocol != SpeechApiProtocol.GEMINI &&
+                                (type?.type == "text" ||
                                 (type?.type == "application" && (type.subtype.contains("json") || type.subtype.contains("xml"))))) {
                                 throw IOException("语音接口返回的不是音频，请检查所选协议")
                             }

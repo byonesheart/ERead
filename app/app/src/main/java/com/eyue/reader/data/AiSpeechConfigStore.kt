@@ -17,7 +17,7 @@ import java.util.UUID
 
 enum class SpeechApiProtocol { OPENAI, MIMO, DEEPSEEK, GEMINI, ELEVENLABS, AZURE_OPENAI }
 
-private val AZURE_API_VERSION = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-preview\\.[0-9]+)?")
+private val AZURE_API_VERSION = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-preview(?:\\.[0-9]+)?)?")
 
 class AiSpeechConfig(val url: String, val key: String, val model: String, val voice: String, val instructions: String = "",
     val protocol: SpeechApiProtocol = SpeechApiProtocol.OPENAI, val name: String = "默认配置", val id: String = UUID.randomUUID().toString(),
@@ -109,8 +109,12 @@ class AiSpeechConfig(val url: String, val key: String, val model: String, val vo
     }
     override fun toString() = "AiSpeechConfig(redacted)"
     fun request(text: String, roleInstructions: String = ""): ByteArray {
-        val effectiveInstructions = listOf(instructions, if (activeRolePromptEnabled) roleInstructions else "")
-            .filter { it.isNotBlank() }.joinToString("\n\n")
+        val matchedRole = roleInstructions.takeIf { activeRolePromptEnabled && it.isNotBlank() }
+        val effectiveInstructions = if (matchedRole != null) {
+            listOf(matchedRole, instructions.takeIf(String::isNotBlank)?.let {
+                "通用朗读风格（不得覆盖本段角色音色）：\n$it"
+            }).filterNotNull().joinToString("\n\n")
+        } else instructions.takeIf(String::isNotBlank).orEmpty()
         val request = JSONObject()
         if (protocol != SpeechApiProtocol.DEEPSEEK) request.put("model", model)
         when (protocol) {
@@ -118,8 +122,13 @@ class AiSpeechConfig(val url: String, val key: String, val model: String, val vo
                 val messages = JSONArray()
                 if (effectiveInstructions.isNotBlank()) messages.put(JSONObject().put("role", "user").put("content", effectiveInstructions.trim()))
                 messages.put(JSONObject().put("role", "assistant").put("content", text))
-                val audio = JSONObject().put("format", "wav").put("optimize_text_preview", false)
-                if (!voiceDesign && voice.isNotBlank()) audio.put("voice", voice)
+                val audio = JSONObject().put("format", "wav")
+                if (voiceDesign) {
+                    audio.put("optimize_text_preview", false)
+                } else {
+                    // The preset-voice model requires audio.voice; older ERead profiles could save it blank.
+                    audio.put("voice", voice.trim().ifBlank { "mimo_default" })
+                }
                 request.put("messages", messages).put("audio", audio).put("stream", false)
             }
             SpeechApiProtocol.DEEPSEEK -> {
@@ -147,10 +156,37 @@ class AiSpeechConfig(val url: String, val key: String, val model: String, val vo
         .put("instructions", instructions).put("protocol", protocol.name).put("name", name).put("id", id)
         .put("rolePromptEnabled", rolePromptEnabled)
     companion object {
-        internal fun fromJson(json: JSONObject): AiSpeechConfig = AiSpeechConfig(json.getString("url"), json.getString("key"),
-            json.getString("model"), json.optString("voice", ""), json.optString("instructions", ""),
-            SpeechApiProtocol.valueOf(json.optString("protocol", "OPENAI")), json.optString("name", "默认配置"), json.optString("id", "legacy"),
-            json.optBoolean("rolePromptEnabled", false))
+        internal fun fromJson(json: JSONObject): AiSpeechConfig {
+            val config = AiSpeechConfig(json.getString("url"), json.getString("key"),
+                json.getString("model"), json.optString("voice", ""), json.optString("instructions", ""),
+                SpeechApiProtocol.valueOf(json.optString("protocol", "OPENAI")), json.optString("name", "默认配置"),
+                json.optString("id", "legacy"), json.optBoolean("rolePromptEnabled", false))
+            return migrateLegacyOfficialMimo(config)
+        }
+
+        /**
+         * Older ERead releases could save the official MiMo service as an OpenAI-compatible
+         * audio/speech profile. MiMo uses chat/completions and chat messages instead. Migrate
+         * only known MiMo model IDs on the official HTTPS host so a private gateway keeps
+         * the protocol it was explicitly saved with.
+         */
+        private fun migrateLegacyOfficialMimo(config: AiSpeechConfig): AiSpeechConfig {
+            if (config.protocol != SpeechApiProtocol.OPENAI || config.model !in setOf(
+                    "mimo-v2.5-tts", "mimo-v2.5-tts-voicedesign")) return config
+            if (config.model == "mimo-v2.5-tts-voicedesign" && config.instructions.isBlank()) return config
+            val address = config.url.toHttpUrlOrNull() ?: return config
+            if (!address.isHttps || address.host != "api.xiaomimimo.com") return config
+            val path = address.encodedPath.trimEnd('/')
+            val migratedPath = when (path) {
+                "", "/v1" -> path
+                "/v1/audio/speech" -> "/v1"
+                "/v1/chat/completions" -> path
+                else -> return config
+            }
+            val migratedUrl = address.newBuilder().encodedPath(migratedPath).build().toString()
+            return AiSpeechConfig(migratedUrl, config.key, config.model, config.voice, config.instructions,
+                SpeechApiProtocol.MIMO, config.name, config.id, config.rolePromptEnabled)
+        }
     }
 }
 
@@ -228,6 +264,18 @@ class AiSpeechConfigStore(context: Context, private val secretKey: (() -> Secret
         val profiles = readProfiles()
         require(profiles.configurations.any { it.id == id }) { "AI 语音配置不存在" }
         writeProfiles(AiSpeechProfiles(profiles.configurations, id))
+    }
+    fun delete(id: String) = synchronized(lock) {
+        val profiles = readProfiles()
+        val removedIndex = profiles.configurations.indexOfFirst { it.id == id }
+        require(removedIndex >= 0) { "AI 语音配置不存在" }
+        val remaining = profiles.configurations.filterNot { it.id == id }
+        val selectedId = if (profiles.selectedId != id && remaining.any { it.id == profiles.selectedId }) {
+            profiles.selectedId
+        } else {
+            remaining.getOrNull(removedIndex.coerceAtMost(remaining.lastIndex))?.id
+        }
+        writeProfiles(AiSpeechProfiles(remaining, selectedId))
     }
     fun write(config: AiSpeechConfig) = save(config)
     fun save(config: AiSpeechConfig) = synchronized(lock) {

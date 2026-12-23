@@ -51,7 +51,12 @@ class BookVoiceRoleRobolectricTest {
         val text = "张三说你好。"
         val hint = roleVoicePrompt(listOf(role), text)
         for (protocol in listOf(SpeechApiProtocol.OPENAI, SpeechApiProtocol.MIMO, SpeechApiProtocol.AZURE_OPENAI)) {
-            val config = AiSpeechConfig("https://voice.example/v1", "private-test-key", "tts", "voice", "旁白自然", protocol, rolePromptEnabled = true)
+            val url = if (protocol == SpeechApiProtocol.AZURE_OPENAI) {
+                "https://voice.openai.azure.com/?api-version=2025-03-01-preview"
+            } else {
+                "https://voice.example/v1"
+            }
+            val config = AiSpeechConfig(url, "private-test-key", "tts", "voice", "旁白自然", protocol, rolePromptEnabled = true)
             val request = JSONObject(config.request(text, hint).toString(Charsets.UTF_8))
             val instructions = if (protocol == SpeechApiProtocol.MIMO) {
                 assertEquals(text, request.getJSONArray("messages").getJSONObject(1).getString("content"))
