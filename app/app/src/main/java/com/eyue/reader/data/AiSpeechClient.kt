@@ -42,7 +42,7 @@ internal class AiSpeechClient(private val client: OkHttpClient = defaultClient()
         synthesize(config, "你好，这是 E 阅的语音连接测试。", target)
 
     suspend fun synthesize(config: AiSpeechConfig, text: String, target: File, roleInstructions: String = ""): AiSpeechTestResult {
-        require(!config.requiresApiKey || config.key.isNotBlank()) { "此 MiMo 配置未保存 API 密钥，请重新填写后测试或保存" }
+        require(!config.requiresApiKey || config.key.isNotBlank()) { "此官方语音配置未保存 API 密钥，请重新填写后测试或保存" }
         val request = Request.Builder().url(config.endpoint)
             .post(config.request(text, roleInstructions).toRequestBody("application/json".toMediaType()))
         if (config.key.isNotBlank()) {
@@ -50,7 +50,7 @@ internal class AiSpeechClient(private val client: OkHttpClient = defaultClient()
                 SpeechApiProtocol.MIMO, SpeechApiProtocol.AZURE_OPENAI -> request.header("api-key", config.key)
                 SpeechApiProtocol.GEMINI -> request.header("x-goog-api-key", config.key)
                 SpeechApiProtocol.ELEVENLABS -> request.header("xi-api-key", config.key)
-                SpeechApiProtocol.OPENAI -> request.header("Authorization", "Bearer ${config.key}")
+                SpeechApiProtocol.OPENAI, SpeechApiProtocol.DEEPSEEK -> request.header("Authorization", "Bearer ${config.key}")
             }
         }
         val started = System.nanoTime()

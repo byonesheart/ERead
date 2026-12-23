@@ -91,7 +91,9 @@ class SpeechEngineSettingsRobolectricTest {
         compose.setContent { MaterialTheme { SpeechEngineSettings(SpeechEngine.AI, config, {}, { _, _, _, _, _ -> },
             onSaveProfile = { saved = it }) } }
         compose.onNodeWithTag("ai_speech_settings").performClick()
-        compose.onNodeWithTag("ai_protocol_mimo").performScrollTo().performClick()
+        compose.onNodeWithTag("ai_protocol_mimo").assertDoesNotExist()
+        compose.onNodeWithTag("ai_provider_presets").performScrollTo().performClick()
+        compose.onNodeWithTag("ai_provider_mimo").performClick()
         compose.onNodeWithTag("ai_speech_model").performScrollTo().performTextReplacement("mimo-v2.5-tts-voicedesign")
         compose.onNodeWithTag("ai_speech_voice").assertDoesNotExist()
         compose.onNodeWithText("保存并启用").assertIsNotEnabled()
@@ -201,7 +203,6 @@ class SpeechEngineSettingsRobolectricTest {
         compose.setContent { MaterialTheme { SpeechEngineSettings(SpeechEngine.AI, saved, {}, { _, _, _, _, _ -> },
             onTestConnection = { attempts++; "已收到音频" }) } }
         compose.onNodeWithTag("ai_speech_settings").performClick()
-        compose.onNodeWithTag("ai_protocol_mimo").performScrollTo().performClick()
         compose.onNodeWithTag("ai_speech_url").performScrollTo().performTextReplacement("https://api.xiaomimimo.com/v1")
         compose.onNodeWithText("已保存密钥，留空沿用此服务的密钥").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("ai_speech_test").performScrollTo().assertIsEnabled()

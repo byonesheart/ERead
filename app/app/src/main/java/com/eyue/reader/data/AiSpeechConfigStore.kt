@@ -15,7 +15,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import java.util.UUID
 
-enum class SpeechApiProtocol { OPENAI, MIMO, GEMINI, ELEVENLABS, AZURE_OPENAI }
+enum class SpeechApiProtocol { OPENAI, MIMO, DEEPSEEK, GEMINI, ELEVENLABS, AZURE_OPENAI }
 
 private val AZURE_API_VERSION = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-preview\\.[0-9]+)?")
 
@@ -35,7 +35,8 @@ class AiSpeechConfig(val url: String, val key: String, val model: String, val vo
             (if (isAzure) address.queryParameterNames.all { it == "api-version" } && apiVersion != null && AZURE_API_VERSION.matches(apiVersion)
             else address.query == null)) { "请输入有效的语音接口 HTTP/HTTPS 地址" }
         require(key.length <= 4096 && key.none { it == '\r' || it == '\n' }) { "API 密钥无效" }
-        require(model.isNotBlank() && model.length <= 256 && voice.length <= 256) { "请输入模型名称" }
+        require(model.length <= 256 && voice.length <= 256) { "模型名称或声音 ID 过长" }
+        require(protocol == SpeechApiProtocol.DEEPSEEK || model.isNotBlank()) { "请输入模型名称" }
         val addressHost = address.host
         require(!voiceDesign || instructions.isNotBlank()) { "请填写音色描述与朗读风格" }
         require(name.isNotBlank()) { "请输入配置名称" }
@@ -43,7 +44,8 @@ class AiSpeechConfig(val url: String, val key: String, val model: String, val vo
         require(protocol != SpeechApiProtocol.MIMO || model != "mimo-v2.5-tts-voiceclone") { "当前不支持需要音频样本的音色复刻模型" }
         require(protocol != SpeechApiProtocol.ELEVENLABS || voice.isNotBlank()) { "请输入 ElevenLabs 声音 ID" }
         require(!isAzure || model.isNotBlank()) { "请输入 Azure OpenAI 部署名称" }
-        audioExtension = if (protocol == SpeechApiProtocol.MIMO || protocol == SpeechApiProtocol.GEMINI) "wav" else "mp3"
+        audioExtension = if (protocol == SpeechApiProtocol.MIMO || protocol == SpeechApiProtocol.DEEPSEEK ||
+            protocol == SpeechApiProtocol.GEMINI) "wav" else "mp3"
         supportsRolePrompt = protocol == SpeechApiProtocol.OPENAI || protocol == SpeechApiProtocol.MIMO ||
             protocol == SpeechApiProtocol.AZURE_OPENAI
         val path = address.encodedPath.trimEnd('/')
@@ -64,6 +66,15 @@ class AiSpeechConfig(val url: String, val key: String, val model: String, val vo
                     path.isEmpty() -> address.newBuilder().encodedPath("/v1$suffix").build().toString()
                     path.endsWith("/v1") -> address.newBuilder().encodedPath(path + suffix).build().toString()
                     else -> address.toString()
+                }
+            }
+            SpeechApiProtocol.DEEPSEEK -> {
+                val suffix = "/tools/tts"
+                when {
+                    path == suffix || path == "/v1$suffix" -> address.toString().trimEnd('/')
+                    path.isEmpty() -> address.newBuilder().encodedPath("/v1$suffix").build().toString()
+                    path == "/v1" -> address.newBuilder().encodedPath(path + suffix).build().toString()
+                    else -> throw IllegalArgumentException("DeepSeek 地址需填写服务根地址、/v1 或完整 /v1/tools/tts 地址")
                 }
             }
             SpeechApiProtocol.GEMINI -> {
@@ -100,7 +111,8 @@ class AiSpeechConfig(val url: String, val key: String, val model: String, val vo
     fun request(text: String, roleInstructions: String = ""): ByteArray {
         val effectiveInstructions = listOf(instructions, if (activeRolePromptEnabled) roleInstructions else "")
             .filter { it.isNotBlank() }.joinToString("\n\n")
-        val request = JSONObject().put("model", model)
+        val request = JSONObject()
+        if (protocol != SpeechApiProtocol.DEEPSEEK) request.put("model", model)
         when (protocol) {
             SpeechApiProtocol.MIMO -> {
                 val messages = JSONArray()
@@ -109,6 +121,9 @@ class AiSpeechConfig(val url: String, val key: String, val model: String, val vo
                 val audio = JSONObject().put("format", "wav").put("optimize_text_preview", false)
                 if (!voiceDesign && voice.isNotBlank()) audio.put("voice", voice)
                 request.put("messages", messages).put("audio", audio).put("stream", false)
+            }
+            SpeechApiProtocol.DEEPSEEK -> {
+                request.put("text", text).put("voice_id", voice.trim().ifBlank { "stella" }).put("format", "wav")
             }
             SpeechApiProtocol.GEMINI -> {
                 val speechConfig = JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig",
@@ -168,6 +183,7 @@ internal fun resolveAiSpeechConfigDraft(draft: AiSpeechConfig, profiles: List<Ai
         return when {
             trimmed.endsWith("/audio/speech") -> trimmed.removeSuffix("/audio/speech")
             trimmed.endsWith("/chat/completions") -> trimmed.removeSuffix("/chat/completions")
+            trimmed.endsWith("/tools/tts") -> trimmed.removeSuffix("/tools/tts")
             trimmed.endsWith(":generateContent") -> trimmed.substringBeforeLast("/models/")
             trimmed.contains("/text-to-speech/") -> trimmed.substringBefore("/text-to-speech/")
             else -> null
@@ -179,7 +195,11 @@ internal fun resolveAiSpeechConfigDraft(draft: AiSpeechConfig, profiles: List<Ai
 }
 
 internal val AiSpeechConfig.requiresApiKey: Boolean
-    get() = protocol == SpeechApiProtocol.MIMO && endpoint.toHttpUrlOrNull()?.host == "api.xiaomimimo.com"
+    get() = endpoint.toHttpUrlOrNull()?.host == when (protocol) {
+        SpeechApiProtocol.MIMO -> "api.xiaomimimo.com"
+        SpeechApiProtocol.DEEPSEEK -> "api.deepseek.com"
+        else -> null
+    }
 
 /** API credentials stay on this phone and are never included in book backups. */
 class AiSpeechConfigStore(context: Context, private val secretKey: (() -> SecretKey)? = null) {

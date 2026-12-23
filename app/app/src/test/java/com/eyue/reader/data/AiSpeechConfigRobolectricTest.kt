@@ -170,6 +170,21 @@ class AiSpeechConfigRobolectricTest {
     }
 
     @Test fun providerProtocolsUseTheirOwnEndpointsBodiesAndAudioExtensions() {
+        val deepSeek = AiSpeechConfig("https://api.deepseek.com/v1", "deepseek-key", "", "", name = "DeepSeek",
+            protocol = SpeechApiProtocol.DEEPSEEK)
+        assertEquals("https://api.deepseek.com/v1/tools/tts", deepSeek.endpoint)
+        assertEquals("wav", deepSeek.audioExtension)
+        val deepSeekBody = JSONObject(deepSeek.request("朗读正文", "角色资料").toString(Charsets.UTF_8))
+        assertEquals(setOf("text", "voice_id", "format"), deepSeekBody.keys().asSequence().toSet())
+        assertEquals("朗读正文", deepSeekBody.getString("text"))
+        assertEquals("stella", deepSeekBody.getString("voice_id"))
+        assertEquals("wav", deepSeekBody.getString("format"))
+        assertTrue(deepSeek.requiresApiKey)
+        assertFalse(deepSeek.supportsRolePrompt)
+        assertThrows(IllegalArgumentException::class.java) {
+            AiSpeechConfig("https://api.deepseek.com/other", "key", "", "stella", protocol = SpeechApiProtocol.DEEPSEEK)
+        }
+
         val gemini = AiSpeechConfig("https://generativelanguage.googleapis.com/v1beta", "gemini-key",
             "gemini-2.5-flash-preview-tts", "Kore", protocol = SpeechApiProtocol.GEMINI)
         assertEquals("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent", gemini.endpoint)

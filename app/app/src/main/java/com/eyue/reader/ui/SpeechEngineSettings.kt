@@ -178,7 +178,6 @@ internal fun safeAiSpeechTestMessage(message: String, secrets: List<String>): St
                 OutlinedTextField(name, { clearTest(); name = it }, label = { Text("配置名称") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("ai_profile_name"))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(protocol == SpeechApiProtocol.OPENAI, { clearTest(); protocol = SpeechApiProtocol.OPENAI }, { Text("OpenAI 兼容") })
-                    FilterChip(protocol == SpeechApiProtocol.MIMO, { clearTest(); protocol = SpeechApiProtocol.MIMO }, { Text("MiMo") }, modifier = Modifier.testTag("ai_protocol_mimo"))
                     Box {
                         FilterChip(false, { providerMenu = true }, { Text("常见供应商") }, modifier = Modifier.testTag("ai_provider_presets"))
                         DropdownMenu(providerMenu, { providerMenu = false }) {
@@ -198,6 +197,7 @@ internal fun safeAiSpeechTestMessage(message: String, secrets: List<String>): St
                 }
                 Text(when (protocol) {
                     SpeechApiProtocol.MIMO -> "使用 MiMo chat/completions 接口，返回 WAV 音频。正文将发送给你配置的服务。"
+                    SpeechApiProtocol.DEEPSEEK -> "使用 DeepSeek tools/tts 接口，返回 WAV 音频。正文将发送给你配置的服务。"
                     SpeechApiProtocol.GEMINI -> "使用 Gemini generateContent 接口，返回 WAV 音频。正文将发送给你配置的服务。"
                     SpeechApiProtocol.ELEVENLABS -> "使用 ElevenLabs text-to-speech/{voice_id} 接口，返回 MP3 音频。正文将发送给你配置的服务。"
                     SpeechApiProtocol.AZURE_OPENAI -> "使用 Azure OpenAI deployments 接口，返回 MP3 音频。正文将发送给你配置的服务。"
@@ -206,6 +206,7 @@ internal fun safeAiSpeechTestMessage(message: String, secrets: List<String>): St
                 OutlinedTextField(url, { clearTest(); url = it }, label = { Text("服务器或完整接口地址") }, singleLine = true,
                     placeholder = { Text(when (protocol) {
                         SpeechApiProtocol.MIMO -> "https://api.xiaomimimo.com/v1"
+                        SpeechApiProtocol.DEEPSEEK -> "https://api.deepseek.com/v1"
                         SpeechApiProtocol.GEMINI -> "https://generativelanguage.googleapis.com/v1beta"
                         SpeechApiProtocol.ELEVENLABS -> "https://api.elevenlabs.io/v1"
                         SpeechApiProtocol.AZURE_OPENAI -> "https://资源.openai.azure.com/?api-version=2025-03-01-preview"
@@ -216,15 +217,18 @@ internal fun safeAiSpeechTestMessage(message: String, secrets: List<String>): St
                     supportingText = { Text(if (savedKeyAvailable) "已保存密钥，留空沿用此服务的密钥"
                         else if (draft?.requiresApiKey == true) "此服务没有可沿用的已保存密钥，请填写 API 密钥"
                         else "没有可沿用的已保存密钥；无需密钥的服务可留空") })
-                OutlinedTextField(model, { clearTest(); model = it }, label = { Text("模型") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("ai_speech_model"))
+                if (protocol != SpeechApiProtocol.DEEPSEEK) OutlinedTextField(model, { clearTest(); model = it }, label = { Text("模型") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth().testTag("ai_speech_model"))
                 if (!voiceDesign) OutlinedTextField(voice, { clearTest(); voice = it }, label = { Text(when (protocol) {
                     SpeechApiProtocol.MIMO -> "预置声音（选填）"
+                    SpeechApiProtocol.DEEPSEEK -> "声音 ID（默认 stella）"
                     SpeechApiProtocol.ELEVENLABS -> "声音 ID（必填）"
                     SpeechApiProtocol.GEMINI -> "预置声音"
                     SpeechApiProtocol.AZURE_OPENAI, SpeechApiProtocol.OPENAI -> "声音"
                 }) },
                     supportingText = { when (protocol) {
                         SpeechApiProtocol.MIMO -> Text("例如：mimo_default、冰糖；留空使用服务默认音色")
+                        SpeechApiProtocol.DEEPSEEK -> Text("可填写 stella、tide；留空使用 stella，格式固定为 WAV")
                         SpeechApiProtocol.ELEVENLABS -> Text("填写 ElevenLabs 的 Voice ID，用于拼接 text-to-speech/{voice_id} 地址")
                         SpeechApiProtocol.GEMINI -> Text("例如：Kore、Aoede；写入 prebuiltVoiceConfig.voiceName")
                         SpeechApiProtocol.AZURE_OPENAI -> Text("填写 Azure 部署对应的 OpenAI 声音名称")
@@ -235,7 +239,7 @@ internal fun safeAiSpeechTestMessage(message: String, secrets: List<String>): St
                     supportingText = { Text(if (voiceDesign) "描述性别、年龄、音色、语气和节奏；此模型无需填写声音 ID。"
                         else when (protocol) {
                             SpeechApiProtocol.MIMO -> "填写语气、情绪、停顿等要求，作为 user 消息发送。"
-                            SpeechApiProtocol.GEMINI, SpeechApiProtocol.ELEVENLABS -> "当前供应商无独立提示词字段，此项不会发送。"
+                            SpeechApiProtocol.DEEPSEEK, SpeechApiProtocol.GEMINI, SpeechApiProtocol.ELEVENLABS -> "当前供应商无独立提示词字段，此项不会发送。"
                             SpeechApiProtocol.OPENAI, SpeechApiProtocol.AZURE_OPENAI -> "填写语气、情绪、停顿等要求，作为 instructions 发送；需模型支持。"
                         }) }, modifier = Modifier.fillMaxWidth().testTag("ai_speech_instructions"))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

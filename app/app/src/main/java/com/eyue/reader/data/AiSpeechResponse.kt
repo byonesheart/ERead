@@ -13,7 +13,8 @@ internal object AiSpeechResponse {
     private const val MAX_AUDIO = 16 * 1024 * 1024
     private const val MAX_JSON = 24 * 1024 * 1024
     fun write(config: AiSpeechConfig, input: InputStream, target: File, checkActive: () -> Unit) {
-        if (config.protocol == SpeechApiProtocol.OPENAI || config.protocol == SpeechApiProtocol.ELEVENLABS ||
+        if (config.protocol == SpeechApiProtocol.OPENAI || config.protocol == SpeechApiProtocol.DEEPSEEK ||
+            config.protocol == SpeechApiProtocol.ELEVENLABS ||
             config.protocol == SpeechApiProtocol.AZURE_OPENAI) {
             target.outputStream().use { output -> copyBounded(input, MAX_AUDIO, checkActive) { bytes, count -> output.write(bytes, 0, count) } }
             require(target.length() > 0) { "AI 语音没有返回音频" }

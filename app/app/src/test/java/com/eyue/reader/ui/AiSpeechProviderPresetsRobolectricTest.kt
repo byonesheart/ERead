@@ -34,7 +34,11 @@ class AiSpeechProviderPresetsRobolectricTest {
             compose.onNodeWithTag("ai_provider_${preset.id}").performClick()
             compose.onNodeWithTag("ai_profile_name").assertTextContains(preset.label)
             compose.onNodeWithTag("ai_speech_url").assertTextContains(preset.url)
-            compose.onNodeWithTag("ai_speech_model").performScrollTo().assertTextContains(preset.model)
+            if (preset.protocol == SpeechApiProtocol.DEEPSEEK) {
+                compose.onNodeWithTag("ai_speech_model").assertDoesNotExist()
+            } else {
+                compose.onNodeWithTag("ai_speech_model").performScrollTo().assertTextContains(preset.model)
+            }
             if (preset.voice.isNotBlank()) compose.onNodeWithTag("ai_speech_voice").performScrollTo().assertTextContains(preset.voice)
             compose.onNodeWithText("保存并启用").assertIsEnabled()
             compose.onNodeWithText("保存并启用").performClick()

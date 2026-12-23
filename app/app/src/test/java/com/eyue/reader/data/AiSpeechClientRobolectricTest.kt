@@ -161,6 +161,22 @@ class AiSpeechClientRobolectricTest {
             AiSpeechClient(geminiClient).test(gemini, target)
             assertArrayEquals(audio, target.readBytes())
 
+            val deepSeek = AiSpeechConfig("https://api.deepseek.com/v1", "deepseek-key", "", "tide",
+                protocol = SpeechApiProtocol.DEEPSEEK)
+            val deepSeekClient = OkHttpClient.Builder().addInterceptor { chain ->
+                assertEquals("https://api.deepseek.com/v1/tools/tts", chain.request().url.toString())
+                assertEquals("Bearer deepseek-key", chain.request().header("Authorization"))
+                assertNull(chain.request().header("api-key"))
+                val body = JSONObject(Buffer().apply { chain.request().body!!.writeTo(this) }.readUtf8())
+                assertEquals("你好，这是 E 阅的语音连接测试。", body.getString("text"))
+                assertEquals("tide", body.getString("voice_id"))
+                assertEquals("wav", body.getString("format"))
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                    .body(audio.toResponseBody("audio/wav".toMediaType())).build()
+            }.build()
+            AiSpeechClient(deepSeekClient).test(deepSeek, target)
+            assertArrayEquals(audio, target.readBytes())
+
             val eleven = AiSpeechConfig("https://api.elevenlabs.io/v1", "eleven-key", "eleven_multilingual_v2", "voice-123",
                 protocol = SpeechApiProtocol.ELEVENLABS)
             val elevenClient = OkHttpClient.Builder().addInterceptor { chain ->
