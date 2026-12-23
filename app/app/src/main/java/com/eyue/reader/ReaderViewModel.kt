@@ -1472,7 +1472,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     suspend fun testAiSpeechConnection(draft: AiSpeechConfig): String {
         val config = withContext(Dispatchers.IO) { aiSpeechStore.resolve(draft) }
         val target = File(getApplication<Application>().cacheDir,
-            "ai-connection-${java.util.UUID.randomUUID()}.${if (config.protocol == SpeechApiProtocol.MIMO) "wav" else "mp3"}")
+            "ai-connection-${java.util.UUID.randomUUID()}.${config.audioExtension}")
         try {
             val result = AiSpeechClient().test(config, target)
             return "已生成测试音频，耗时 ${java.lang.String.format(java.util.Locale.ROOT, "%.1f", result.elapsedMillis / 1000.0)} 秒（${(result.audioBytes + 1023) / 1024} KB）"

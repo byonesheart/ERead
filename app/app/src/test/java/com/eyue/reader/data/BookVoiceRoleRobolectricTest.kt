@@ -47,10 +47,10 @@ class BookVoiceRoleRobolectricTest {
         assertEquals("", roleVoicePrompt(emptyList(), text))
     }
 
-    @Test fun rolePromptsAreInstructionsInBothProtocolsAndParticipateInTheAudioCacheKey() {
+    @Test fun rolePromptsAreInstructionsInSupportedProtocolsAndParticipateInTheAudioCacheKey() {
         val text = "张三说你好。"
         val hint = roleVoicePrompt(listOf(role), text)
-        for (protocol in SpeechApiProtocol.entries) {
+        for (protocol in listOf(SpeechApiProtocol.OPENAI, SpeechApiProtocol.MIMO, SpeechApiProtocol.AZURE_OPENAI)) {
             val config = AiSpeechConfig("https://voice.example/v1", "private-test-key", "tts", "voice", "旁白自然", protocol, rolePromptEnabled = true)
             val request = JSONObject(config.request(text, hint).toString(Charsets.UTF_8))
             val instructions = if (protocol == SpeechApiProtocol.MIMO) {

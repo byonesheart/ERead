@@ -15,16 +15,25 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import java.util.UUID
 
-enum class SpeechApiProtocol { OPENAI, MIMO }
+enum class SpeechApiProtocol { OPENAI, MIMO, GEMINI, ELEVENLABS, AZURE_OPENAI }
+
+private val AZURE_API_VERSION = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-preview\\.[0-9]+)?")
 
 class AiSpeechConfig(val url: String, val key: String, val model: String, val voice: String, val instructions: String = "",
     val protocol: SpeechApiProtocol = SpeechApiProtocol.OPENAI, val name: String = "默认配置", val id: String = UUID.randomUUID().toString(),
     val rolePromptEnabled: Boolean = false) {
     val endpoint: String
+    val audioExtension: String
+    val supportsRolePrompt: Boolean
+    val activeRolePromptEnabled: Boolean get() = rolePromptEnabled && supportsRolePrompt
     val voiceDesign get() = protocol == SpeechApiProtocol.MIMO && model == "mimo-v2.5-tts-voicedesign"
     init {
         val address = url.toHttpUrlOrNull()
-        require(url.length <= 4096 && address != null && address.username.isEmpty() && address.password.isEmpty() && address.fragment == null && address.query == null) { "请输入有效的语音接口 HTTP/HTTPS 地址" }
+        val isAzure = protocol == SpeechApiProtocol.AZURE_OPENAI
+        val apiVersion = if (isAzure) address?.queryParameter("api-version") else null
+        require(url.length <= 4096 && address != null && address.username.isEmpty() && address.password.isEmpty() && address.fragment == null &&
+            (if (isAzure) address.queryParameterNames.all { it == "api-version" } && apiVersion != null && AZURE_API_VERSION.matches(apiVersion)
+            else address.query == null)) { "请输入有效的语音接口 HTTP/HTTPS 地址" }
         require(key.length <= 4096 && key.none { it == '\r' || it == '\n' }) { "API 密钥无效" }
         require(model.isNotBlank() && model.length <= 256 && voice.length <= 256) { "请输入模型名称" }
         val addressHost = address.host
@@ -32,31 +41,90 @@ class AiSpeechConfig(val url: String, val key: String, val model: String, val vo
         require(name.isNotBlank()) { "请输入配置名称" }
         require(instructions.length <= 16_384 && name.length <= 100 && id.isNotBlank() && id.length <= 100) { "配置名称或朗读风格过长" }
         require(protocol != SpeechApiProtocol.MIMO || model != "mimo-v2.5-tts-voiceclone") { "当前不支持需要音频样本的音色复刻模型" }
-        require(protocol != SpeechApiProtocol.OPENAI || voice.isNotBlank() ||
-            addressHost in AiSpeechProviderPresets.mapNotNull { it.url.toHttpUrlOrNull()?.host }) { "请输入声音名称" }
+        require(protocol != SpeechApiProtocol.ELEVENLABS || voice.isNotBlank()) { "请输入 ElevenLabs 声音 ID" }
+        require(!isAzure || model.isNotBlank()) { "请输入 Azure OpenAI 部署名称" }
+        audioExtension = if (protocol == SpeechApiProtocol.MIMO || protocol == SpeechApiProtocol.GEMINI) "wav" else "mp3"
+        supportsRolePrompt = protocol == SpeechApiProtocol.OPENAI || protocol == SpeechApiProtocol.MIMO ||
+            protocol == SpeechApiProtocol.AZURE_OPENAI
         val path = address.encodedPath.trimEnd('/')
-        val suffix = if (protocol == SpeechApiProtocol.MIMO) "/chat/completions" else "/audio/speech"
-        endpoint = when {
-            path.endsWith(suffix) -> address.toString().trimEnd('/')
-            path.isEmpty() -> address.newBuilder().encodedPath("/v1$suffix").build().toString()
-            path.endsWith("/v1") -> address.newBuilder().encodedPath(path + suffix).build().toString()
-            else -> address.toString()
+        endpoint = when (protocol) {
+            SpeechApiProtocol.OPENAI -> {
+                val suffix = "/audio/speech"
+                when {
+                    path.endsWith(suffix) -> address.toString().trimEnd('/')
+                    path.isEmpty() -> address.newBuilder().encodedPath("/v1$suffix").build().toString()
+                    path.endsWith("/v1") -> address.newBuilder().encodedPath(path + suffix).build().toString()
+                    else -> address.toString()
+                }
+            }
+            SpeechApiProtocol.MIMO -> {
+                val suffix = "/chat/completions"
+                when {
+                    path.endsWith(suffix) -> address.toString().trimEnd('/')
+                    path.isEmpty() -> address.newBuilder().encodedPath("/v1$suffix").build().toString()
+                    path.endsWith("/v1") -> address.newBuilder().encodedPath(path + suffix).build().toString()
+                    else -> address.toString()
+                }
+            }
+            SpeechApiProtocol.GEMINI -> {
+                val generated = "/models/${model.trim()}:generateContent"
+                when {
+                    path.endsWith(generated) -> address.toString().trimEnd('/')
+                    path.isEmpty() || path == "/v1beta" -> address.newBuilder().encodedPath("/v1beta$generated").build().toString()
+                    path == "/v1beta/models" -> address.newBuilder().encodedPath(path + generated).build().toString()
+                    else -> throw IllegalArgumentException("Gemini 地址需填写服务根地址或完整 models/{model}:generateContent 地址")
+                }
+            }
+            SpeechApiProtocol.ELEVENLABS -> {
+                val suffix = "/text-to-speech/${voice.trim()}"
+                when {
+                    path.endsWith(suffix) -> address.newBuilder().encodedPath(path).query(null).build().toString()
+                    path.isEmpty() || path == "/v1" -> address.newBuilder().encodedPath("/v1$suffix").query(null).build().toString()
+                    else -> throw IllegalArgumentException("ElevenLabs 地址需填写服务根地址或完整 text-to-speech/{voice_id} 地址")
+                }
+            }
+            SpeechApiProtocol.AZURE_OPENAI -> {
+                val deployment = model.trim()
+                val suffix = "/openai/deployments/$deployment/audio/speech"
+                val cleaned = address.newBuilder().query(null)
+                when {
+                    path.endsWith(suffix) -> cleaned.encodedQuery("api-version=$apiVersion").build().toString()
+                    path.isEmpty() || path == "/v1" -> cleaned.encodedPath("/openai/deployments/$deployment/audio/speech")
+                        .encodedQuery("api-version=$apiVersion").build().toString()
+                    else -> throw IllegalArgumentException("Azure OpenAI 地址需填写服务根地址或完整 deployments 地址")
+                }
+            }
         }
     }
     override fun toString() = "AiSpeechConfig(redacted)"
     fun request(text: String, roleInstructions: String = ""): ByteArray {
-        val effectiveInstructions = listOf(instructions, if (rolePromptEnabled) roleInstructions else "").filter { it.isNotBlank() }.joinToString("\n\n")
+        val effectiveInstructions = listOf(instructions, if (activeRolePromptEnabled) roleInstructions else "")
+            .filter { it.isNotBlank() }.joinToString("\n\n")
         val request = JSONObject().put("model", model)
-        if (protocol == SpeechApiProtocol.MIMO) {
-            val messages = JSONArray()
-            if (effectiveInstructions.isNotBlank()) messages.put(JSONObject().put("role", "user").put("content", effectiveInstructions.trim()))
-            messages.put(JSONObject().put("role", "assistant").put("content", text))
-            val audio = JSONObject().put("format", "wav").put("optimize_text_preview", false)
-            if (!voiceDesign && voice.isNotBlank()) audio.put("voice", voice)
-            request.put("messages", messages).put("audio", audio).put("stream", false)
-        } else {
-            request.put("voice", voice).put("input", text).put("response_format", "mp3")
-            if (effectiveInstructions.isNotBlank()) request.put("instructions", effectiveInstructions.trim())
+        when (protocol) {
+            SpeechApiProtocol.MIMO -> {
+                val messages = JSONArray()
+                if (effectiveInstructions.isNotBlank()) messages.put(JSONObject().put("role", "user").put("content", effectiveInstructions.trim()))
+                messages.put(JSONObject().put("role", "assistant").put("content", text))
+                val audio = JSONObject().put("format", "wav").put("optimize_text_preview", false)
+                if (!voiceDesign && voice.isNotBlank()) audio.put("voice", voice)
+                request.put("messages", messages).put("audio", audio).put("stream", false)
+            }
+            SpeechApiProtocol.GEMINI -> {
+                val speechConfig = JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig",
+                    JSONObject().put("voiceName", voice.trim().ifBlank { "Kore" })))
+                val generationConfig = JSONObject().put("responseModalities", JSONArray().put("AUDIO"))
+                    .put("speechConfig", speechConfig)
+                request.put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", text)))))
+                    .put("generationConfig", generationConfig)
+            }
+            SpeechApiProtocol.ELEVENLABS -> {
+                request.put("text", text).put("model_id", model.trim())
+            }
+            SpeechApiProtocol.OPENAI, SpeechApiProtocol.AZURE_OPENAI -> {
+                request.put("voice", voice).put("input", text).put("response_format", "mp3")
+                if (effectiveInstructions.isNotBlank()) request.put("instructions", effectiveInstructions.trim())
+            }
         }
         return request.toString().toByteArray(Charsets.UTF_8)
     }
@@ -96,8 +164,14 @@ internal fun resolveAiSpeechConfigDraft(draft: AiSpeechConfig, profiles: List<Ai
     val newAddress = draft.endpoint.toHttpUrlOrNull() ?: return draft
     if (oldAddress.scheme != newAddress.scheme || oldAddress.host != newAddress.host || oldAddress.port != newAddress.port) return draft
     fun servicePath(path: String): String? {
-        val suffix = listOf("/audio/speech", "/chat/completions").firstOrNull { path.trimEnd('/').endsWith(it) } ?: return null
-        return path.trimEnd('/').removeSuffix(suffix)
+        val trimmed = path.trimEnd('/')
+        return when {
+            trimmed.endsWith("/audio/speech") -> trimmed.removeSuffix("/audio/speech")
+            trimmed.endsWith("/chat/completions") -> trimmed.removeSuffix("/chat/completions")
+            trimmed.endsWith(":generateContent") -> trimmed.substringBeforeLast("/models/")
+            trimmed.contains("/text-to-speech/") -> trimmed.substringBefore("/text-to-speech/")
+            else -> null
+        }
     }
     if (oldAddress.encodedPath != newAddress.encodedPath &&
         (servicePath(oldAddress.encodedPath) == null || servicePath(oldAddress.encodedPath) != servicePath(newAddress.encodedPath))) return draft

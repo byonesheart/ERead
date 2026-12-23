@@ -91,4 +91,28 @@ class AiSpeechResponseRobolectricTest {
             assertArrayEquals(audio, target.readBytes())
         } finally { target.delete() }
     }
+    @Test fun geminiInlinePcmIsWrappedInWaveAudioAndServiceErrorsAreRejected() {
+        val pcm = ByteArray(8) { it.toByte() }
+        val body = JSONObject().put("candidates", JSONArray().put(JSONObject()
+            .put("finishReason", "STOP")
+            .put("content", JSONObject().put("parts", JSONArray().put(JSONObject().put("inlineData",
+                JSONObject().put("mimeType", "audio/L16;codec=pcm;rate=24000")
+                    .put("data", Base64.getEncoder().encodeToString(pcm)))))))).toString()
+        val gemini = AiSpeechConfig("https://generativelanguage.googleapis.com/v1beta", "secret", "gemini-2.5-flash-preview-tts", "Kore",
+            protocol = SpeechApiProtocol.GEMINI)
+        val target = File.createTempFile("speech", ".wav", RuntimeEnvironment.getApplication().cacheDir)
+        try {
+            AiSpeechResponse.write(gemini, ByteArrayInputStream(body.toByteArray()), target) {}
+            val audio = target.readBytes()
+            assertArrayEquals("RIFF".toByteArray(Charsets.US_ASCII), audio.copyOfRange(0, 4))
+            assertArrayEquals("WAVEfmt ".toByteArray(Charsets.US_ASCII), audio.copyOfRange(8, 16))
+            assertEquals(16, audio[34].toInt() or (audio[35].toInt() shl 8))
+            assertEquals(24_000, audio[24].toInt() or (audio[25].toInt() shl 8) or (audio[26].toInt() shl 16) or (audio[27].toInt() shl 24))
+            assertArrayEquals(pcm, audio.copyOfRange(44, audio.size))
+            val error = assertThrows(IOException::class.java) {
+                AiSpeechResponse.write(gemini, ByteArrayInputStream("{\"error\":{\"message\":\"private-key\"}}".toByteArray()), target) {}
+            }
+            assertFalse(error.message.orEmpty().contains("private-key"))
+        } finally { target.delete() }
+    }
 }

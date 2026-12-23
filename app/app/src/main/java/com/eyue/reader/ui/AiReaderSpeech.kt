@@ -7,7 +7,6 @@ import com.eyue.reader.data.AiSpeechConfigStore
 import com.eyue.reader.data.AiSpeechConfig
 import com.eyue.reader.data.AiSpeechCache
 import com.eyue.reader.data.AiSpeechClient
-import com.eyue.reader.data.SpeechApiProtocol
 import com.eyue.reader.data.retryAiSpeechSynthesis
 import com.eyue.reader.data.BookVoiceRole
 import com.eyue.reader.data.LibraryRepository
@@ -121,10 +120,10 @@ internal class AiReaderSpeech(private val context: Context, private val bookId: 
                     LibraryRepository(context).load().books.find { it.id == bookId }
                 } else null
                 val roles = rolesProvider?.invoke() ?: liveBook?.voiceRoles.orEmpty()
-                val commonRoles = commonRolesProvider?.invoke() ?: if (config?.rolePromptEnabled == true) withContext(Dispatchers.IO) {
+                val commonRoles = commonRolesProvider?.invoke() ?: if (config?.activeRolePromptEnabled == true) withContext(Dispatchers.IO) {
                     LibraryRepository(context).load().commonVoiceRoles
                 } else emptyList()
-                val useRoles = config?.rolePromptEnabled == true
+                val useRoles = config?.activeRolePromptEnabled == true
                 val planningContext = currentCoroutineContext()
                 val cacheGeneration = bookId?.let(cache::generation)
                 val seed = if (useRoles && liveBook != null) withContext(Dispatchers.IO) {
@@ -143,7 +142,7 @@ internal class AiReaderSpeech(private val context: Context, private val bookId: 
                     }
                 }
                 val preparedKeys = ConcurrentHashMap<AiSpeechChunk, String>()
-                val extension = if (config?.protocol == SpeechApiProtocol.MIMO) "wav" else "mp3"
+                val extension = config?.audioExtension ?: "mp3"
                 suspend fun prepareChunk(planned: PlannedAiSpeechChunk): File {
                         currentCoroutineContext().ensureActive()
                         val chunk = planned.chunk

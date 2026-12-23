@@ -196,29 +196,56 @@ internal fun safeAiSpeechTestMessage(message: String, secrets: List<String>): St
                         }
                     }
                 }
-                Text(if (protocol == SpeechApiProtocol.MIMO) "使用 chat/completions 接口，返回 WAV 音频。正文将发送给你配置的服务。"
-                    else "使用 audio/speech 接口，返回 MP3 音频。正文将发送给你配置的服务。", style = MaterialTheme.typography.bodySmall)
+                Text(when (protocol) {
+                    SpeechApiProtocol.MIMO -> "使用 MiMo chat/completions 接口，返回 WAV 音频。正文将发送给你配置的服务。"
+                    SpeechApiProtocol.GEMINI -> "使用 Gemini generateContent 接口，返回 WAV 音频。正文将发送给你配置的服务。"
+                    SpeechApiProtocol.ELEVENLABS -> "使用 ElevenLabs text-to-speech/{voice_id} 接口，返回 MP3 音频。正文将发送给你配置的服务。"
+                    SpeechApiProtocol.AZURE_OPENAI -> "使用 Azure OpenAI deployments 接口，返回 MP3 音频。正文将发送给你配置的服务。"
+                    SpeechApiProtocol.OPENAI -> "使用 audio/speech 接口，返回 MP3 音频。正文将发送给你配置的服务。"
+                }, style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(url, { clearTest(); url = it }, label = { Text("服务器或完整接口地址") }, singleLine = true,
-                    placeholder = { Text(if (protocol == SpeechApiProtocol.MIMO) "https://api.xiaomimimo.com/v1" else "https://服务器/v1") }, modifier = Modifier.fillMaxWidth().testTag("ai_speech_url"))
+                    placeholder = { Text(when (protocol) {
+                        SpeechApiProtocol.MIMO -> "https://api.xiaomimimo.com/v1"
+                        SpeechApiProtocol.GEMINI -> "https://generativelanguage.googleapis.com/v1beta"
+                        SpeechApiProtocol.ELEVENLABS -> "https://api.elevenlabs.io/v1"
+                        SpeechApiProtocol.AZURE_OPENAI -> "https://资源.openai.azure.com/?api-version=2025-03-01-preview"
+                        SpeechApiProtocol.OPENAI -> "https://服务器/v1"
+                    }) }, modifier = Modifier.fillMaxWidth().testTag("ai_speech_url"))
                 OutlinedTextField(apiKey, { clearTest(); apiKey = it }, label = { Text("API 密钥") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth().testTag("ai_speech_key"),
                     supportingText = { Text(if (savedKeyAvailable) "已保存密钥，留空沿用此服务的密钥"
                         else if (draft?.requiresApiKey == true) "此服务没有可沿用的已保存密钥，请填写 API 密钥"
                         else "没有可沿用的已保存密钥；无需密钥的服务可留空") })
                 OutlinedTextField(model, { clearTest(); model = it }, label = { Text("模型") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("ai_speech_model"))
-                if (!voiceDesign) OutlinedTextField(voice, { clearTest(); voice = it }, label = { Text(if (protocol == SpeechApiProtocol.MIMO) "预置声音（选填）" else "声音") },
-                    supportingText = { if (protocol == SpeechApiProtocol.MIMO) Text("例如：mimo_default、冰糖；留空使用服务默认音色") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("ai_speech_voice"))
+                if (!voiceDesign) OutlinedTextField(voice, { clearTest(); voice = it }, label = { Text(when (protocol) {
+                    SpeechApiProtocol.MIMO -> "预置声音（选填）"
+                    SpeechApiProtocol.ELEVENLABS -> "声音 ID（必填）"
+                    SpeechApiProtocol.GEMINI -> "预置声音"
+                    SpeechApiProtocol.AZURE_OPENAI, SpeechApiProtocol.OPENAI -> "声音"
+                }) },
+                    supportingText = { when (protocol) {
+                        SpeechApiProtocol.MIMO -> Text("例如：mimo_default、冰糖；留空使用服务默认音色")
+                        SpeechApiProtocol.ELEVENLABS -> Text("填写 ElevenLabs 的 Voice ID，用于拼接 text-to-speech/{voice_id} 地址")
+                        SpeechApiProtocol.GEMINI -> Text("例如：Kore、Aoede；写入 prebuiltVoiceConfig.voiceName")
+                        SpeechApiProtocol.AZURE_OPENAI -> Text("填写 Azure 部署对应的 OpenAI 声音名称")
+                        SpeechApiProtocol.OPENAI -> Unit
+                    } }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("ai_speech_voice"))
                 OutlinedTextField(instructions, { clearTest(); instructions = it }, label = { Text(if (voiceDesign) "音色描述与朗读风格（必填）" else "朗读风格提示（选填）") },
                     placeholder = { Text(if (voiceDesign) "年轻成年女声，普通话清晰，温柔自然，适合小说朗读" else "平静自然，语速舒缓；对白区分情绪") }, minLines = 3, maxLines = 5,
                     supportingText = { Text(if (voiceDesign) "描述性别、年龄、音色、语气和节奏；此模型无需填写声音 ID。"
-                        else if (protocol == SpeechApiProtocol.MIMO) "填写语气、情绪、停顿等要求，作为 user 消息发送。"
-                        else "填写语气、情绪、停顿等要求。需模型支持 instructions，不支持时请留空。") }, modifier = Modifier.fillMaxWidth().testTag("ai_speech_instructions"))
+                        else when (protocol) {
+                            SpeechApiProtocol.MIMO -> "填写语气、情绪、停顿等要求，作为 user 消息发送。"
+                            SpeechApiProtocol.GEMINI, SpeechApiProtocol.ELEVENLABS -> "当前供应商无独立提示词字段，此项不会发送。"
+                            SpeechApiProtocol.OPENAI, SpeechApiProtocol.AZURE_OPENAI -> "填写语气、情绪、停顿等要求，作为 instructions 发送；需模型支持。"
+                        }) }, modifier = Modifier.fillMaxWidth().testTag("ai_speech_instructions"))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("角色音色加入提示词", style = MaterialTheme.typography.bodyMedium)
-                        Text("此功能尚不稳定", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (draft?.supportsRolePrompt != false) "此功能尚不稳定" else "当前供应商无独立角色提示词字段",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Switch(rolePromptEnabled, { clearTest(); rolePromptEnabled = it }, modifier = Modifier.testTag("ai_speech_role_prompt"))
+                    Switch(rolePromptEnabled, { clearTest(); rolePromptEnabled = it },
+                        enabled = draft?.supportsRolePrompt != false, modifier = Modifier.testTag("ai_speech_role_prompt"))
                 }
                 if (error != null) Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 if (onTestConnection != null) {

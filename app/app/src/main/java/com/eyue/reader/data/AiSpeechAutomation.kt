@@ -63,7 +63,7 @@ internal object AiSpeechAutomation {
         val selected = chapters?.sorted() ?: book.chapters.indices.toList()
         require(selected.isNotEmpty() && selected.all { it in book.chapters.indices }) { "请选择有效章节" }
         val planId = UUID.randomUUID().toString()
-        val commonRoles = if (config.rolePromptEnabled) LibraryRepository(context).load().commonVoiceRoles else emptyList()
+        val commonRoles = if (config.activeRolePromptEnabled) LibraryRepository(context).load().commonVoiceRoles else emptyList()
         writePlan(context, planId, selected.toSet())
         return OneTimeWorkRequestBuilder<AiSpeechConversionWorker>()
             .setInputData(workDataOf(KEY_BOOK to book.id, KEY_TITLE to book.title.take(600),
@@ -167,7 +167,7 @@ internal suspend fun runAiSpeechConversion(context: Context, input: Data,
     val profile = requireNotNull(input.getString(AiSpeechAutomation.KEY_PROFILE)) { "AI 语音任务缺少配置" }
     val config = requireNotNull(loadConfig(profile)) { "AI 语音配置已删除，请重新转化" }
     require(AiSpeechCache.configurationIdentity(config) == input.getString(AiSpeechAutomation.KEY_CONFIG)) { "AI 语音配置已修改，请重新转化" }
-    val commonRoles = if (config.rolePromptEnabled) LibraryRepository(context).load().commonVoiceRoles else emptyList()
+    val commonRoles = if (config.activeRolePromptEnabled) LibraryRepository(context).load().commonVoiceRoles else emptyList()
     require(input.getString(AiSpeechAutomation.KEY_ROLES) == AiSpeechCache.rolesDigest(book, config, commonRoles)) {
         "角色音色已修改，请重新转化"
     }

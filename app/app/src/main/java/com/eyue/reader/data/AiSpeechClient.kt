@@ -46,8 +46,12 @@ internal class AiSpeechClient(private val client: OkHttpClient = defaultClient()
         val request = Request.Builder().url(config.endpoint)
             .post(config.request(text, roleInstructions).toRequestBody("application/json".toMediaType()))
         if (config.key.isNotBlank()) {
-            if (config.protocol == SpeechApiProtocol.MIMO) request.header("api-key", config.key)
-            else request.header("Authorization", "Bearer ${config.key}")
+            when (config.protocol) {
+                SpeechApiProtocol.MIMO, SpeechApiProtocol.AZURE_OPENAI -> request.header("api-key", config.key)
+                SpeechApiProtocol.GEMINI -> request.header("x-goog-api-key", config.key)
+                SpeechApiProtocol.ELEVENLABS -> request.header("xi-api-key", config.key)
+                SpeechApiProtocol.OPENAI -> request.header("Authorization", "Bearer ${config.key}")
+            }
         }
         val started = System.nanoTime()
         val builtRequest = request.build()
@@ -71,7 +75,7 @@ internal class AiSpeechClient(private val client: OkHttpClient = defaultClient()
                             if (!response.isSuccessful) throw responseError(response, config)
                             val body = response.body ?: throw IOException("AI 语音没有返回音频")
                             val type = body.contentType()
-                            if (config.protocol == SpeechApiProtocol.OPENAI && (type?.type == "text" ||
+                            if (config.protocol != SpeechApiProtocol.MIMO && (type?.type == "text" ||
                                 (type?.type == "application" && (type.subtype.contains("json") || type.subtype.contains("xml"))))) {
                                 throw IOException("语音接口返回的不是音频，请检查所选协议")
                             }

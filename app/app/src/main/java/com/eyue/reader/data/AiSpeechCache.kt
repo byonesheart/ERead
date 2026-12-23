@@ -97,8 +97,8 @@ class AiSpeechCache(private val context: Context) {
         commonRoles: List<BookVoiceRole>? = null, seedRoleId: String? = null): Boolean = withContext(Dispatchers.IO) {
         if (book.mode != LibraryMode.NOVEL || book.cloudOnly || chapterIndex !in book.chapters.indices) return@withContext false
         val expectedGeneration = generation(book.id)
-        val common = commonRoles ?: if (config.rolePromptEnabled) LibraryRepository(context).load().commonVoiceRoles else emptyList()
-        val seed = if (config.rolePromptEnabled) seedRoleId ?: chapterRoleSeed(book, chapterIndex, common) else null
+        val common = commonRoles ?: if (config.activeRolePromptEnabled) LibraryRepository(context).load().commonVoiceRoles else emptyList()
+        val seed = if (config.activeRolePromptEnabled) seedRoleId ?: chapterRoleSeed(book, chapterIndex, common) else null
         val active = currentCoroutineContext()
         val keys = aiSpeechPlannedChapter(book, config, chapterIndex, common, seed) { active.ensureActive() }
             .map { key(config, it.chunk.text, it.roleInstructions) }.toList()
@@ -109,11 +109,11 @@ class AiSpeechCache(private val context: Context) {
         commonRoles: List<BookVoiceRole>, seedRoleId: String?, keys: List<String>, expectedGeneration: Long): Boolean {
         if (book.mode != LibraryMode.NOVEL || book.cloudOnly || chapter !in book.chapters.indices || keys.any { !it.matches(cacheKeyPattern) }) return false
         val source = sourceMetadata(book, chapter) ?: return false
-        val precedingSource = if (config.rolePromptEnabled && keys.isNotEmpty()) precedingSourceMetadata(book, chapter) ?: return false else ""
+        val precedingSource = if (config.activeRolePromptEnabled && keys.isNotEmpty()) precedingSourceMetadata(book, chapter) ?: return false else ""
         val row = JSONObject().put("schema", 2).put("chapter", chapter).put("version", book.contentVersion)
             .put("configuration", configurationIdentity(config)).put("source", source).put("precedingSource", precedingSource)
-            .put("rolePromptEnabled", config.rolePromptEnabled).put("roles", rolesDigest(book, config, commonRoles))
-            .put("seed", seedRoleId.orEmpty()).put("extension", if (config.protocol == SpeechApiProtocol.MIMO) "wav" else "mp3")
+            .put("rolePromptEnabled", config.activeRolePromptEnabled).put("roles", rolesDigest(book, config, commonRoles))
+            .put("seed", seedRoleId.orEmpty()).put("extension", config.audioExtension)
             .put("keys", JSONArray(keys)).put("empty", keys.isEmpty())
         return synchronized(lock) {
             if (generation(book.id) != expectedGeneration || keys.any { find(book.id, it, row.getString("extension")) == null }) return@synchronized false
@@ -212,11 +212,11 @@ class AiSpeechCache(private val context: Context) {
         private val cacheKeyPattern = Regex("[0-9a-f]{64}")
         private fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
         internal fun rolesDigest(book: Book, config: AiSpeechConfig, commonRoles: List<BookVoiceRole> = emptyList()): String =
-            roleScope(book, config.rolePromptEnabled, commonRoles)
+            roleScope(book, config.activeRolePromptEnabled, commonRoles)
         private fun roleScope(book: Book, enabled: Boolean, commonRoles: List<BookVoiceRole>): String = if (!enabled) "disabled" else
             digest(JSONObject().put("book", JSONArray(book.voiceRoles.map { it.toJson() }))
                 .put("common", JSONArray(commonRoles.map { it.toJson() })).toString().toByteArray(Charsets.UTF_8))
-        internal fun configurationIdentity(config: AiSpeechConfig): String = digest((key(config, "") + ":" + config.rolePromptEnabled).toByteArray(Charsets.UTF_8))
+        internal fun configurationIdentity(config: AiSpeechConfig): String = digest((key(config, "") + ":" + config.activeRolePromptEnabled).toByteArray(Charsets.UTF_8))
         private fun sourceMetadata(book: Book, chapterIndex: Int): String? {
             val chapter = book.chapters[chapterIndex]
             val paths = chapter.textPath?.let { listOf(0 to it) } ?: chapter.pages.mapIndexedNotNull { index, page -> page.textPath?.let { index to it } }

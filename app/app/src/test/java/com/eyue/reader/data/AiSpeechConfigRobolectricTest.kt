@@ -155,7 +155,7 @@ class AiSpeechConfigRobolectricTest {
         assertFalse(draft("https://private.example/v1").requiresApiKey)
     }
 
-    @Test fun rolePromptIsOptInAndBothProtocolsIgnoreRoleDataUntilEnabled() {
+    @Test fun rolePromptIsOptInAndOnlySupportedProtocolsUseRoleDataWhenEnabled() {
         for (protocol in SpeechApiProtocol.entries) {
             val disabled = AiSpeechConfig("https://voice.example/v1", "", "tts", "voice", "基础朗读风格", protocol)
             val enabled = AiSpeechConfig(disabled.url, disabled.key, disabled.model, disabled.voice, disabled.instructions,
@@ -163,9 +163,44 @@ class AiSpeechConfigRobolectricTest {
             assertFalse(disabled.rolePromptEnabled)
             assertFalse(disabled.request("正文", "角色敏感资料").toString(Charsets.UTF_8).contains("角色敏感资料"))
             assertTrue(disabled.request("正文", "角色敏感资料").toString(Charsets.UTF_8).contains("基础朗读风格"))
-            assertTrue(enabled.request("正文", "角色资料").toString(Charsets.UTF_8).contains("角色资料"))
+            assertEquals(enabled.supportsRolePrompt, enabled.request("正文", "角色资料").toString(Charsets.UTF_8).contains("角色资料"))
             assertFalse(AiSpeechConfig.fromJson(disabled.toJson().apply { remove("rolePromptEnabled") }).rolePromptEnabled)
             assertTrue(AiSpeechConfig.fromJson(enabled.toJson()).rolePromptEnabled)
+        }
+    }
+
+    @Test fun providerProtocolsUseTheirOwnEndpointsBodiesAndAudioExtensions() {
+        val gemini = AiSpeechConfig("https://generativelanguage.googleapis.com/v1beta", "gemini-key",
+            "gemini-2.5-flash-preview-tts", "Kore", protocol = SpeechApiProtocol.GEMINI)
+        assertEquals("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent", gemini.endpoint)
+        assertEquals("wav", gemini.audioExtension)
+        val geminiBody = JSONObject(gemini.request("朗读正文").toString(Charsets.UTF_8))
+        assertEquals("朗读正文", geminiBody.getJSONArray("contents").getJSONObject(0).getJSONArray("parts").getJSONObject(0).getString("text"))
+        assertEquals("AUDIO", geminiBody.getJSONObject("generationConfig").getJSONArray("responseModalities").getString(0))
+        assertEquals("Kore", geminiBody.getJSONObject("generationConfig").getJSONObject("speechConfig")
+            .getJSONObject("voiceConfig").getJSONObject("prebuiltVoiceConfig").getString("voiceName"))
+
+        val eleven = AiSpeechConfig("https://api.elevenlabs.io/v1", "eleven-key", "eleven_multilingual_v2", "voice-123",
+            protocol = SpeechApiProtocol.ELEVENLABS)
+        assertEquals("https://api.elevenlabs.io/v1/text-to-speech/voice-123", eleven.endpoint)
+        assertEquals("mp3", eleven.audioExtension)
+        assertEquals("朗读正文", JSONObject(eleven.request("朗读正文").toString(Charsets.UTF_8)).getString("text"))
+        assertEquals("eleven_multilingual_v2", JSONObject(eleven.request("朗读正文").toString(Charsets.UTF_8)).getString("model_id"))
+        assertThrows(IllegalArgumentException::class.java) {
+            AiSpeechConfig("https://api.elevenlabs.io/v1", "key", "eleven_multilingual_v2", "", protocol = SpeechApiProtocol.ELEVENLABS)
+        }
+
+        val azure = AiSpeechConfig("https://resource.openai.azure.com/?api-version=2025-03-01-preview", "azure-key",
+            "tts-deployment", "alloy", protocol = SpeechApiProtocol.AZURE_OPENAI)
+        assertEquals("https://resource.openai.azure.com/openai/deployments/tts-deployment/audio/speech?api-version=2025-03-01-preview", azure.endpoint)
+        assertEquals("mp3", azure.audioExtension)
+        assertEquals("tts-deployment", JSONObject(azure.request("朗读正文").toString(Charsets.UTF_8)).getString("model"))
+        assertThrows(IllegalArgumentException::class.java) {
+            AiSpeechConfig("https://resource.openai.azure.com/", "key", "tts-deployment", "alloy", protocol = SpeechApiProtocol.AZURE_OPENAI)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            AiSpeechConfig("https://resource.openai.azure.com/?api-version=2025-03-01-preview&extra=1", "key", "tts-deployment", "alloy",
+                protocol = SpeechApiProtocol.AZURE_OPENAI)
         }
     }
 

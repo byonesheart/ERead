@@ -245,8 +245,8 @@ fun EReadApp(vm: ReaderViewModel, volumeEvents: Flow<Int>, updateSession: AppUpd
             var resumeSearch by remember(book.id) { mutableStateOf<ReaderSearchDraft?>(null) }
             key(book.id, book.contentVersion, book.chapters) {
                 val speechFactory: (android.content.Context) -> ReaderSpeechController = remember(state.speechEngine, vm.aiSpeechConfig, state.aiSpeechFallback,
-                    if (state.speechEngine == SpeechEngine.AI && vm.aiSpeechConfig?.rolePromptEnabled == true) book.voiceRoles else null,
-                    if (state.speechEngine == SpeechEngine.AI && vm.aiSpeechConfig?.rolePromptEnabled == true) state.commonVoiceRoles else null) {
+                    if (state.speechEngine == SpeechEngine.AI && vm.aiSpeechConfig?.activeRolePromptEnabled == true) book.voiceRoles else null,
+                    if (state.speechEngine == SpeechEngine.AI && vm.aiSpeechConfig?.activeRolePromptEnabled == true) state.commonVoiceRoles else null) {
                     { context: android.content.Context -> if (state.speechEngine == SpeechEngine.AI) AiReaderSpeech(context, bookId = book.id,
                         fallbackEnabled = state.aiSpeechFallback, rolesProvider = { book.voiceRoles }, commonRolesProvider = { state.commonVoiceRoles },
                         bookProvider = { book }, onCacheChanged = vm::notifyAiSpeechCacheChanged) else ReaderSpeech(context) }

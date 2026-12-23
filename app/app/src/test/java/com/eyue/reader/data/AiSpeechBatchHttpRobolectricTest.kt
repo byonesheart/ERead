@@ -38,7 +38,7 @@ class AiSpeechBatchHttpRobolectricTest {
 
     @Test fun batchRequestsKeepFullParagraphRolesAcrossChunksAndSkipOnlyCompletelyCachedChapters() = runBlocking {
         withTimeout(20_000) {
-            for (protocol in SpeechApiProtocol.entries) SpeechServer(protocol).use { server ->
+            for (protocol in listOf(SpeechApiProtocol.OPENAI, SpeechApiProtocol.MIMO, SpeechApiProtocol.AZURE_OPENAI)) SpeechServer(protocol).use { server ->
                 val longParagraph = "前".repeat(260) + "张三说你好。"
                 val ordinary = "没有角色的普通旁白。"
                 val source = File(folder, "${protocol.name}.txt").apply { writeText("$longParagraph\n$ordinary") }
@@ -58,9 +58,11 @@ class AiSpeechBatchHttpRobolectricTest {
                 assertEquals(listOf("前".repeat(240), "前".repeat(20) + "张三说你好。", ordinary), initial.map { it.text(protocol) })
                 assertEquals(longParagraph, initial.take(2).joinToString("") { it.text(protocol) })
                 for (request in initial) {
-                    assertEquals(if (protocol == SpeechApiProtocol.MIMO) "/v1/chat/completions" else "/v1/audio/speech", request.path)
-                    assertEquals(if (protocol == SpeechApiProtocol.MIMO) "offline-test-token" else "Bearer offline-test-token",
-                        request.headers[if (protocol == SpeechApiProtocol.MIMO) "api-key" else "authorization"])
+                    assertEquals(if (protocol == SpeechApiProtocol.MIMO) "/v1/chat/completions" else "/openai/deployments/tts/audio/speech", request.path)
+                    assertEquals(if (protocol == SpeechApiProtocol.MIMO || protocol == SpeechApiProtocol.AZURE_OPENAI) "offline-test-token"
+                        else "Bearer offline-test-token",
+                        request.headers[if (protocol == SpeechApiProtocol.MIMO || protocol == SpeechApiProtocol.AZURE_OPENAI) "api-key" else "authorization"])
+                    if (protocol == SpeechApiProtocol.AZURE_OPENAI) assertEquals("2025-03-01-preview", request.query)
                     assertFalse(request.instructions(protocol).contains("李四"))
                     assertFalse(request.text(protocol).contains("角色资料"))
                     assertFalse(request.text(protocol).contains(role.voice))
@@ -98,7 +100,7 @@ class AiSpeechBatchHttpRobolectricTest {
         Unit
     }
 
-    private data class RecordedRequest(val path: String, val headers: Map<String, String>, val body: JSONObject) {
+    private data class RecordedRequest(val path: String, val query: String?, val headers: Map<String, String>, val body: JSONObject) {
         fun text(protocol: SpeechApiProtocol): String = if (protocol == SpeechApiProtocol.MIMO)
             body.getJSONArray("messages").getJSONObject(1).getString("content") else body.getString("input")
         fun instructions(protocol: SpeechApiProtocol): String = if (protocol == SpeechApiProtocol.MIMO)
@@ -108,7 +110,8 @@ class AiSpeechBatchHttpRobolectricTest {
     /** Exercise the production OkHttp client without a paid service or a replacement synthesizer. */
     private class SpeechServer(protocol: SpeechApiProtocol) : AutoCloseable {
         private val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
-        val baseUrl = "http://127.0.0.1:${server.localPort}/v1"
+        val baseUrl = if (protocol == SpeechApiProtocol.AZURE_OPENAI)
+            "http://127.0.0.1:${server.localPort}/?api-version=2025-03-01-preview" else "http://127.0.0.1:${server.localPort}/v1"
         private val received = Collections.synchronizedList(mutableListOf<RecordedRequest>())
         private val failure = AtomicReference<Throwable?>()
         private val response: ByteArray = if (protocol == SpeechApiProtocol.MIMO) JSONObject().put("choices", JSONArray()
@@ -121,7 +124,10 @@ class AiSpeechBatchHttpRobolectricTest {
                 while (!server.isClosed) server.accept().use { socket ->
                     socket.soTimeout = 5_000
                     val input = BufferedInputStream(socket.getInputStream())
-                    val first = readLine(input)
+                    val requestLine = readLine(input)
+                    val first = requestLine.split(' ')[1]
+                    val query = first.substringAfter('?', "").takeIf { it.isNotEmpty() }
+                    val path = first.substringBefore('?')
                     val headers = linkedMapOf<String, String>()
                     while (true) {
                         val line = readLine(input)
@@ -139,7 +145,7 @@ class AiSpeechBatchHttpRobolectricTest {
                         check(count > 0) { "Incomplete HTTP request body" }
                         offset += count
                     }
-                    received += RecordedRequest(first.split(' ')[1], headers, JSONObject(bytes.toString(Charsets.UTF_8)))
+                    received += RecordedRequest(path, query, headers, JSONObject(bytes.toString(Charsets.UTF_8)))
                     socket.getOutputStream().apply {
                         write("HTTP/1.1 200 OK\r\nContent-Type: $mime\r\nContent-Length: ${response.size}\r\nConnection: close\r\n\r\n"
                             .toByteArray(Charsets.US_ASCII))

@@ -137,6 +137,58 @@ class AiSpeechClientRobolectricTest {
         } finally { target.delete() }
     }
 
+    @Test fun nativeVendorProtocolsUseTheirOwnAuthenticationPathsAndBodies() {
+        runBlocking {
+        val target = target()
+        try {
+            val gemini = AiSpeechConfig("https://generativelanguage.googleapis.com/v1beta", "gemini-key",
+                "gemini-2.5-flash-preview-tts", "Kore", protocol = SpeechApiProtocol.GEMINI)
+            val geminiClient = OkHttpClient.Builder().addInterceptor { chain ->
+                assertEquals("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
+                    chain.request().url.toString())
+                assertEquals("gemini-key", chain.request().header("x-goog-api-key"))
+                assertNull(chain.request().header("Authorization"))
+                val body = JSONObject(Buffer().apply { chain.request().body!!.writeTo(this) }.readUtf8())
+                assertEquals("你好，这是 E 阅的语音连接测试。", body.getJSONArray("contents").getJSONObject(0)
+                    .getJSONArray("parts").getJSONObject(0).getString("text"))
+                val inline = JSONObject().put("mimeType", "audio/wav")
+                    .put("data", Base64.getEncoder().encodeToString(audio))
+                val content = JSONObject().put("candidates", JSONArray().put(JSONObject().put("finishReason", "STOP")
+                    .put("content", JSONObject().put("parts", JSONArray().put(JSONObject().put("inlineData", inline)))))).toString()
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                    .body(content.toResponseBody("application/json".toMediaType())).build()
+            }.build()
+            AiSpeechClient(geminiClient).test(gemini, target)
+            assertArrayEquals(audio, target.readBytes())
+
+            val eleven = AiSpeechConfig("https://api.elevenlabs.io/v1", "eleven-key", "eleven_multilingual_v2", "voice-123",
+                protocol = SpeechApiProtocol.ELEVENLABS)
+            val elevenClient = OkHttpClient.Builder().addInterceptor { chain ->
+                assertEquals("https://api.elevenlabs.io/v1/text-to-speech/voice-123", chain.request().url.toString())
+                assertEquals("eleven-key", chain.request().header("xi-api-key"))
+                assertNull(chain.request().header("Authorization"))
+                assertNull(chain.request().header("api-key"))
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                    .body("ID3abcdefghijk".toResponseBody("audio/mpeg".toMediaType())).build()
+            }.build()
+            AiSpeechClient(elevenClient).test(eleven, target)
+            assertEquals("ID3abcdefghijk", target.readText(Charsets.US_ASCII))
+
+            val azure = AiSpeechConfig("https://resource.openai.azure.com/?api-version=2025-03-01-preview", "azure-key",
+                "tts-deployment", "alloy", protocol = SpeechApiProtocol.AZURE_OPENAI)
+            val azureClient = OkHttpClient.Builder().addInterceptor { chain ->
+                assertEquals("https://resource.openai.azure.com/openai/deployments/tts-deployment/audio/speech?api-version=2025-03-01-preview",
+                    chain.request().url.toString())
+                assertEquals("azure-key", chain.request().header("api-key"))
+                assertNull(chain.request().header("Authorization"))
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                    .body("ID3abcdefghijk".toResponseBody("audio/mpeg".toMediaType())).build()
+            }.build()
+            AiSpeechClient(azureClient).test(azure, target)
+        } finally { target.delete() }
+        }
+    }
+
     @Test fun cancellingAConnectionTestCancelsTheHttpCallAndLeavesNoAudio() = runBlocking {
         val entered = CountDownLatch(1)
         val cancelled = CountDownLatch(1)

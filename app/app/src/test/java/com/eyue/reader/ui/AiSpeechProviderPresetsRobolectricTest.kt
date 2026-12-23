@@ -41,7 +41,7 @@ class AiSpeechProviderPresetsRobolectricTest {
             compose.runOnIdle {
                 assertEquals(preset.url, saved?.url)
                 assertEquals(preset.model, saved?.model)
-                assertEquals(preset.protocol, SpeechApiProtocol.OPENAI)
+                assertEquals(preset.protocol, saved?.protocol)
             }
             compose.onNodeWithTag("ai_speech_settings").performClick()
         }
@@ -53,7 +53,7 @@ class AiSpeechProviderPresetsRobolectricTest {
             onSaveProfile = { saved = it }) } }
         compose.onNodeWithTag("ai_speech_settings").performClick()
         compose.onNodeWithTag("ai_provider_presets").performScrollTo().performClick()
-        compose.onNodeWithTag("ai_provider_deepseek").performClick()
+        compose.onNodeWithTag("ai_provider_mimo").performClick()
         compose.onNodeWithTag("ai_speech_url").performTextReplacement("https://proxy.example.org/v1")
         compose.onNodeWithTag("ai_speech_model").performScrollTo().performTextReplacement("custom-tts")
         compose.onNodeWithTag("ai_speech_voice").performScrollTo().performTextReplacement("narrator")
@@ -62,7 +62,8 @@ class AiSpeechProviderPresetsRobolectricTest {
             assertEquals("https://proxy.example.org/v1", saved?.url)
             assertEquals("custom-tts", saved?.model)
             assertEquals("narrator", saved?.voice)
-            assertEquals("DeepSeek", saved?.name)
+            assertEquals("MiMo", saved?.name)
+            assertEquals(SpeechApiProtocol.MIMO, saved?.protocol)
         }
     }
 }

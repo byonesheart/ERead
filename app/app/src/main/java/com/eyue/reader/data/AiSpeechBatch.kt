@@ -63,7 +63,7 @@ internal fun aiSpeechChapterSegments(book: Book, chapterIndex: Int): Sequence<Re
 /** Only speaker inference is sequential; the resulting chapter seeds are immutable during parallel work. */
 internal suspend fun aiSpeechChapterSeeds(book: Book, config: AiSpeechConfig, chapters: Set<Int>,
     commonRoles: List<BookVoiceRole>, cache: AiSpeechCache? = null): Map<Int, String?> {
-    if (!config.rolePromptEnabled || chapters.isEmpty()) return emptyMap()
+    if (!config.activeRolePromptEnabled || chapters.isEmpty()) return emptyMap()
     return aiSpeechRoleChapterSeeds(book, chapters, commonRoles, cache)
 }
 
@@ -91,7 +91,7 @@ internal suspend fun aiSpeechRoleChapterSeeds(book: Book, chapters: Set<Int>,
 internal fun aiSpeechPlannedChapter(book: Book, config: AiSpeechConfig, chapter: Int,
     commonRoles: List<BookVoiceRole>, seedRoleId: String?, checkActive: () -> Unit = {}): Sequence<PlannedAiSpeechChunk> {
     val source = aiSpeechChapterSegments(book, chapter).toList()
-    return if (config.rolePromptEnabled) AiSpeechRolePlanner(book.id, book.voiceRoles, commonRoles, checkActive).plan(source, seedRoleId)
+    return if (config.activeRolePromptEnabled) AiSpeechRolePlanner(book.id, book.voiceRoles, commonRoles, checkActive).plan(source, seedRoleId)
         else aiSpeechChunks(source).map { checkActive(); PlannedAiSpeechChunk(it, "", null) }
 }
 
@@ -109,9 +109,9 @@ internal class AiSpeechBatch(
         val selected = chapters?.sorted() ?: book.chapters.indices.toList()
         require(selected.isNotEmpty() && selected.all { it in book.chapters.indices }) { "请选择有效章节" }
         val cache = AiSpeechCache(context)
-        val commonRoles = if (config.rolePromptEnabled) this@AiSpeechBatch.commonRoles ?: LibraryRepository(context).load().commonVoiceRoles else emptyList()
+        val commonRoles = if (config.activeRolePromptEnabled) this@AiSpeechBatch.commonRoles ?: LibraryRepository(context).load().commonVoiceRoles else emptyList()
         val generation = cache.generation(book.id)
-        val extension = if (config.protocol == SpeechApiProtocol.MIMO) "wav" else "mp3"
+        val extension = config.audioExtension
         var progress = AiSpeechBatchProgress(book.id, book.title)
         onProgress(progress)
         val seeds = aiSpeechChapterSeeds(book, config, selected.toSet(), commonRoles, cache)
