@@ -85,7 +85,7 @@ class AiSpeechConfigRobolectricTest {
         val body = JSONObject(config.request("原始正文").toString(Charsets.UTF_8))
         assertEquals("mimo_default", body.getJSONObject("audio").getString("voice"))
         assertEquals("wav", body.getJSONObject("audio").getString("format"))
-        assertFalse(body.getJSONObject("audio").getBoolean("optimize_text_preview"))
+        assertFalse(body.getJSONObject("audio").has("optimize_text_preview"))
         assertEquals("assistant", body.getJSONArray("messages").getJSONObject(0).getString("role"))
     }
     @Test fun baseAddressesAreExpandedOnTheSameServerAndFullEndpointsArePreserved() {

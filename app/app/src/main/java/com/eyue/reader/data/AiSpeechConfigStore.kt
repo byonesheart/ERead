@@ -118,9 +118,13 @@ class AiSpeechConfig(val url: String, val key: String, val model: String, val vo
                 val messages = JSONArray()
                 if (effectiveInstructions.isNotBlank()) messages.put(JSONObject().put("role", "user").put("content", effectiveInstructions.trim()))
                 messages.put(JSONObject().put("role", "assistant").put("content", text))
-                val audio = JSONObject().put("format", "wav").put("optimize_text_preview", false)
-                // The preset-voice model requires audio.voice; older ERead profiles could save it blank.
-                if (!voiceDesign) audio.put("voice", voice.trim().ifBlank { "mimo_default" })
+                val audio = JSONObject().put("format", "wav")
+                if (voiceDesign) {
+                    audio.put("optimize_text_preview", false)
+                } else {
+                    // The preset-voice model requires audio.voice; older ERead profiles could save it blank.
+                    audio.put("voice", voice.trim().ifBlank { "mimo_default" })
+                }
                 request.put("messages", messages).put("audio", audio).put("stream", false)
             }
             SpeechApiProtocol.DEEPSEEK -> {
