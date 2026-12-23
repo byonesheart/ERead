@@ -30,7 +30,8 @@ internal fun readerScrollBlocks(text: String, images: List<InlineImage>, checkAc
     return blocks.ifEmpty { listOf(ReaderTextPage(0, 0)) }
 }
 
-internal data class ReaderScrollLocation(val chapter: Int, val offset: Int, val imageIndex: Int? = null)
+internal data class ReaderScrollLocation(val chapter: Int, val offset: Int, val imageIndex: Int? = null,
+                                         val imagePath: String? = null)
 
 /** Progress uses text positions and image slots, rather than pretending scroll blocks are screen pages. */
 internal class ReaderScrollIndex(private val lengths: List<Int>, private val images: List<List<InlineImage>>,
@@ -52,8 +53,16 @@ internal class ReaderScrollIndex(private val lengths: List<Int>, private val ima
 
     fun location(fraction: Float): ReaderScrollLocation {
         if (lengths.isEmpty()) return ReaderScrollLocation(0, 0)
-        val target = (fraction.coerceIn(0f, 1f).toDouble() * (total - 1)).roundToLong()
-        val chapter = starts.dropLast(1).indexOfLast { it <= target }.coerceAtLeast(0)
+        val normalized = fraction.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+        val target = (normalized.toDouble() * (total - 1)).roundToLong()
+        // Slider callbacks arrive at pointer-frame rate. Keep this allocation-free for books with thousands of sections.
+        var low = 0
+        var high = lengths.lastIndex
+        while (low < high) {
+            val middle = (low + high + 1) ushr 1
+            if (starts[middle] <= target) low = middle else high = middle - 1
+        }
+        val chapter = low
         val local = target - starts[chapter]
         var units = 0L
         var offset = 0
@@ -62,7 +71,7 @@ internal class ReaderScrollIndex(private val lengths: List<Int>, private val ima
             val length = position - offset
             if (local < units + length) return textLocation(chapter, offset + (local - units).toInt())
             units += length
-            if (local == units) return ReaderScrollLocation(chapter, position, index)
+            if (local == units) return ReaderScrollLocation(chapter, position, index, image.path)
             units++
             offset = position
         }

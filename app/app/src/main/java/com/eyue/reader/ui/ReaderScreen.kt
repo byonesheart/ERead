@@ -618,7 +618,7 @@ internal fun ReaderScreen(
                 else -> (target.imageIndex ?: Int.MAX_VALUE) < (previousImage ?: Int.MAX_VALUE)
             }
             rememberReturn(forward)
-            val imagePath = target.imageIndex?.let { book.chapters[target.chapter].inlineImages[it].path }
+            val imagePath = target.imagePath
             jump(target.chapter, offset = target.offset, imagePath = imagePath, imageIndexHint = target.imageIndex)
         }
     }
@@ -1702,9 +1702,12 @@ internal fun ReaderScreen(
                     }
                     Slider(progressDraft ?: if (!raster) progress else if (totalPages <= 1) 0f else (globalPage - 1).toFloat() / (totalPages - 1),
                         onValueChange = { highlightQuery = ""; speechPageMoved(); progressDraft = it }, onValueChangeFinished = {
-                            progressDraft?.let(::seekProgress)
+                            val draft = progressDraft
                             progressDraft = null
                             seekPreviewPage = null
+                            if (draft != null) try { seekProgress(draft) } catch (_: Exception) {
+                                scope.launch { snackbar.showSnackbar("无法跳转到目标位置，请重试") }
+                            }
                         }, enabled = (!raster || totalPages > 1) && !layoutState.preparing && !layoutState.restoring,
                         modifier = Modifier.weight(1f).height(36.dp).testTag("reader_progress").semantics { contentDescription = "全书阅读进度" })
                     IconButton(onClick = { jumpChapter(1) }, enabled = chapterIndex < book.chapters.lastIndex && !layoutState.preparing && !layoutState.restoring) {

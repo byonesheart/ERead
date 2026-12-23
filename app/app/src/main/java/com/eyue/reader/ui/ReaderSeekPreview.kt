@@ -50,7 +50,7 @@ internal fun EbookSeekPreview(store: EbookSourceStore, chapters: List<Chapter>, 
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { latestOnPage(ReaderSeekPage(latestTarget, 0, 0, failed = true)) }
     }
-    val image = target.imageIndex?.let { chapters[target.chapter].inlineImages.getOrNull(it)?.path }
+    val image = target.imagePath
     LaunchedEffect(controller, target.offset, image) { controller.navigate(target.offset, image, expectedChapterIndex = target.chapter) }
     prepared?.let { (chapter, canonical) -> key(store, target.chapter) {
         EbookReaderSurface(store, target.chapter, chapter, canonical, settings.copy(continuousEbookScroll = false),
@@ -59,7 +59,7 @@ internal fun EbookSeekPreview(store: EbookSourceStore, chapters: List<Chapter>, 
             initialImagePath = image, preload = true, selectionMenuEnabled = false,
             onViewport = { state ->
                 val location = latestTarget
-                val path = location.imageIndex?.let { chapters[location.chapter].inlineImages.getOrNull(it)?.path }
+                val path = location.imagePath
                 if (state.error != null) latestOnPage(ReaderSeekPage(location, 0, 0, failed = true))
                 if (state.ready && (path != null && path in state.visibleImagePaths || path == null && location.offset in state.offset..state.endOffset))
                     latestOnPage(ReaderSeekPage(location, readerVisiblePageEnd(state.pageIndex, state.pageCount, dualPage), state.pageCount.coerceAtLeast(1)))
