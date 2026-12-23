@@ -1,13 +1,12 @@
 {
-  "versionCode": 131,
-  "versionName": "1.12.1-beta.1",
+  "versionCode": 132,
+  "versionName": "1.12.1-beta.2",
   "prerelease": true,
-  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.12.1-beta.1",
-  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.12.1-beta.1/ERead-1.12.1-beta.1-release.apk",
+  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.12.1-beta.2",
+  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.12.1-beta.2/ERead-1.12.1-beta.2-release.apk",
   "mirrors": [],
   "changelog": [
-    "修复官方 MiMo 语音配置的接口协议兼容，旧配置会自动迁移到 MiMo 原生聊天语音接口；预置声音留空时使用 mimo_default。",
-    "已保存的 AI 语音配置支持删除，删除前会确认，并同时清理本机保存的对应 API 密钥。",
+    "修复 MiMo 预置音色在连接测试和朗读时返回 HTTP 400 的问题；音色设计模型与预置音色现在分别发送各自支持的参数。",
     "更多功能请自行体验。"
   ]
 }
