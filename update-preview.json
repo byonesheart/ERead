@@ -1,13 +1,14 @@
 {
-  "versionCode": 135,
-  "versionName": "1.12.2-beta.1",
+  "versionCode": 136,
+  "versionName": "1.12.2-beta.2",
   "prerelease": true,
-  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.12.2-beta.1",
-  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.12.2-beta.1/ERead-1.12.2-beta.1-release.apk",
+  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.12.2-beta.2",
+  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.12.2-beta.2/ERead-1.12.2-beta.2-release.apk",
   "mirrors": [],
   "changelog": [
-    "修复部分 EPUB 在拖动全书进度条后卡住、无法再次拖动或继续阅读的问题。",
-    "优化大量章节 EPUB 的进度定位，减少快速拖动时的卡顿。",
+    "编辑角色时，在名字正则输入框右侧点击“+”，输入名字即可自动加入现有正则。",
+    "AI 语音配置改为“当前配置”下拉框，可切换已保存配置，也可直接新建或删除配置。",
+    "修复大型 EPUB 拖动进度条时反复创建隐藏页面造成的卡顿与跳转锁死；进度条停驻后才读取页码，并在跳转无回执时自动恢复阅读操作。",
     "更多功能请自行体验。"
   ]
 }
