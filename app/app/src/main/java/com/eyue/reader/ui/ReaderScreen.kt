@@ -265,7 +265,8 @@ internal fun ReaderScreen(
     fun pauseAutoReading() { if (autoReading) autoPaused = true }
     var progressDraft by remember(book.id) { mutableStateOf<Float?>(null) }
     var seekPreviewPage by remember(book.id) { mutableStateOf<ReaderSeekPage?>(null) }
-    LaunchedEffect(chromeVisible) { if (!chromeVisible) { progressDraft = null; seekPreviewPage = null } }
+    var settledSeekLocation by remember(book.id) { mutableStateOf<ReaderScrollLocation?>(null) }
+    LaunchedEffect(chromeVisible) { if (!chromeVisible) { progressDraft = null; seekPreviewPage = null; settledSeekLocation = null } }
     var returnPosition by remember(book.id) { mutableStateOf<ReaderReturnPosition?>(null) }
     var searchReturnPosition by remember(book.id) { mutableStateOf<ReaderReturnPosition?>(null) }
     var toolbarHeight by remember { mutableIntStateOf(0) }
@@ -367,10 +368,20 @@ internal fun ReaderScreen(
     val seekLocation = if (!raster) progressDraft?.let { document?.scrollIndex?.location(it) } else null
     val seekRaster = if (raster) progressDraft?.let { readerRasterSeekLocation(pageCounts, it) } else null
     val seekChapter = seekLocation?.chapter ?: seekRaster?.chapter
+    LaunchedEffect(sourceEbook, seekLocation) {
+        seekPreviewPage = null
+        settledSeekLocation = null
+        if (!sourceEbook || seekLocation == null) return@LaunchedEffect
+        // Loading a hidden WebView at pointer-frame rate contends with the live reader on large EPUBs.
+        delay(650)
+        settledSeekLocation = seekLocation
+    }
     val seekPageLabel = when {
         seekRaster != null -> "本章 ${readerVisiblePageEnd(seekRaster.page, pageCounts[seekRaster.chapter], dualPage)} / ${pageCounts[seekRaster.chapter]} 页"
-        seekLocation != null && sourceEbook -> seekPreviewPage?.takeIf { it.location == seekLocation }
-            ?.let { if (it.failed) "本章页码暂不可用" else "本章 ${it.page} / ${it.count} 页" } ?: "本章页码计算中"
+        seekLocation != null && sourceEbook -> if (settledSeekLocation == seekLocation)
+            seekPreviewPage?.takeIf { it.location == seekLocation }
+                ?.let { if (it.failed) "本章页码暂不可用" else "本章 ${it.page} / ${it.count} 页" } ?: "正在读取页码"
+        else "松手跳转"
         seekLocation != null -> rememberReaderPageProgress(importedBook, settings, layoutSpec, seekLocation.chapter,
             seekLocation.offset, seekLocation.imageIndex, delayMillis = 120).label
         else -> ""
@@ -534,6 +545,19 @@ internal fun ReaderScreen(
         val page = textPages.getOrNull(chapterNumber)?.getOrNull(pageNumber)
         val imagePath = page?.imageIndex?.takeIf { it >= 0 }?.let { book.chapters[chapterNumber].inlineImages[it].path }
         jump(chapterNumber, pageNumber, page?.start ?: 0, imagePath, page?.imageIndex)
+    }
+    LaunchedEffect(sourceEbook, ebookNavigationChapter, layoutState.restoreRequest, layoutState.phase) {
+        val target = ebookNavigationChapter
+        if (!sourceEbook || target == null || layoutState.phase != ReaderLayoutPhase.RESTORING) return@LaunchedEffect
+        val generation = layoutState.generation
+        val request = layoutState.restoreRequest
+        delay(8_000)
+        if (ebookNavigationChapter == target && layoutState.phase == ReaderLayoutPhase.RESTORING &&
+            layoutState.generation == generation && layoutState.restoreRequest == request) {
+            ebookNavigationChapter = null
+            layoutState.restored(generation, request)
+            scope.launch { snackbar.showSnackbar("跳转超时，已恢复阅读操作") }
+        }
     }
     fun jumpChapter(direction: Int) {
         val target = chapterIndex + direction
@@ -1642,8 +1666,10 @@ internal fun ReaderScreen(
                     }
                 }
             }
-            if (chromeVisible && sourceEbook && ebookStore != null && seekLocation != null) {
-                EbookSeekPreview(ebookStore, importedBook.chapters, seekLocation, chapterStore::readText,
+            val previewLocation = settledSeekLocation
+            if (chromeVisible && sourceEbook && ebookStore != null && seekLocation != null &&
+                previewLocation != null && previewLocation == seekLocation) {
+                EbookSeekPreview(ebookStore, importedBook.chapters, previewLocation, chapterStore::readText,
                     settings, textColor, dualPage, einkMode, chineseConverter, Modifier.fillMaxSize()) { seekPreviewPage = it }
             }
         }
@@ -1705,6 +1731,7 @@ internal fun ReaderScreen(
                             val draft = progressDraft
                             progressDraft = null
                             seekPreviewPage = null
+                            settledSeekLocation = null
                             if (draft != null) try { seekProgress(draft) } catch (_: Exception) {
                                 scope.launch { snackbar.showSnackbar("无法跳转到目标位置，请重试") }
                             }

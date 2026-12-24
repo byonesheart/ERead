@@ -6,11 +6,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -179,29 +181,41 @@ internal fun safeAiSpeechTestMessage(message: String, secrets: List<String>): St
             }
         }, text = {
             Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Box {
-                        TextButton(onClick = { profileMenu = true }, enabled = profiles.isNotEmpty()) { Text("选择已保存配置") }
-                        DropdownMenu(profileMenu, { profileMenu = false }) {
-                            profiles.forEach { profile ->
-                                DropdownMenuItem(text = {
-                                    Text(profile.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }, trailingIcon = if (onDeleteProfile != null) {
-                                    {
-                                        IconButton(onClick = {
-                                            profileMenu = false
-                                            pendingDeletion = profile
-                                        }, modifier = Modifier.testTag("delete_ai_profile_${profile.id}")) {
-                                            Icon(Icons.Outlined.Delete, "删除配置：${profile.name}")
-                                        }
-                                    }
-                                } else null, onClick = {
-                                    clearTest(); profileMenu = false; editing = profile; onSelectProfile(profile.id)
-                                })
-                            }
-                        }
+                Text("当前配置", style = MaterialTheme.typography.labelLarge)
+                Box(Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { profileMenu = true }, modifier = Modifier.fillMaxWidth().testTag("ai_profile_picker")) {
+                        Text(editing?.name?.ifBlank { "未命名配置" } ?: "新建配置", Modifier.weight(1f),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.Outlined.ArrowDropDown, "展开配置列表")
                     }
-                    TextButton(onClick = { clearTest(); editing = null; id = UUID.randomUUID().toString(); name = ""; apiKey = ""; rolePromptEnabled = false }) { Text("新建") }
+                    DropdownMenu(profileMenu, { profileMenu = false }, modifier = Modifier.widthIn(min = 240.dp).testTag("ai_profile_menu")) {
+                        profiles.forEach { profile ->
+                            DropdownMenuItem(text = {
+                                Text(profile.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }, trailingIcon = if (onDeleteProfile != null) {
+                                {
+                                    IconButton(onClick = {
+                                        profileMenu = false
+                                        pendingDeletion = profile
+                                    }, modifier = Modifier.testTag("delete_ai_profile_${profile.id}")) {
+                                        Icon(Icons.Outlined.Delete, "删除配置：${profile.name}")
+                                    }
+                                }
+                            } else null, onClick = {
+                                clearTest(); profileMenu = false; editing = profile; onSelectProfile(profile.id)
+                            }, modifier = Modifier.testTag("ai_profile_${profile.id}"))
+                        }
+                        if (profiles.isNotEmpty()) HorizontalDivider()
+                        DropdownMenuItem(text = {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+                                Text("新建配置")
+                            }
+                        }, onClick = {
+                            clearTest(); profileMenu = false; editing = null; id = UUID.randomUUID().toString()
+                            name = ""; apiKey = ""; rolePromptEnabled = false
+                        }, modifier = Modifier.testTag("ai_profile_new"))
+                    }
                 }
                 OutlinedTextField(name, { clearTest(); name = it }, label = { Text("配置名称") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("ai_profile_name"))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

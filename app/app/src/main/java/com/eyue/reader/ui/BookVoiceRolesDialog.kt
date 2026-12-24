@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -73,6 +74,9 @@ internal fun BookVoiceRolesDialog(book: Book, onSave: (List<BookVoiceRole>) -> U
         mutableStateOf(original?.speechProfileId?.takeIf { id -> profiles.any { it.id == id } })
     }
     var voiceProfileMenu by remember { mutableStateOf(false) }
+    var addNameOpen by remember(editingKey) { mutableStateOf(false) }
+    var addNameText by remember(editingKey) { mutableStateOf("") }
+    var addNameError by remember(editingKey) { mutableStateOf<String?>(null) }
     val draft = runCatching {
         require(book.voiceRoles.none { it.id != original?.id && it.name == name.trim() }) {
             "该名字已存在，请选择已有角色"
@@ -140,8 +144,17 @@ internal fun BookVoiceRolesDialog(book: Book, onSave: (List<BookVoiceRole>) -> U
                         Switch(enabled, { enabled = it }, modifier = Modifier.testTag("role_edit_enabled"))
                     }
                     OutlinedTextField(name, { name = it }, label = { Text("名字（保存时必填）") }, modifier = Modifier.fillMaxWidth().testTag("role_name"))
-                    OutlinedTextField(pattern, { pattern = it }, label = { Text("名字正则（留空按名字匹配）") },
-                        maxLines = 3, modifier = Modifier.fillMaxWidth().testTag("role_regex"))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedTextField(pattern, { pattern = it }, label = { Text("名字正则（留空按名字匹配）") },
+                            maxLines = 3, modifier = Modifier.weight(1f).testTag("role_regex"))
+                        IconButton(onClick = {
+                            addNameText = ""
+                            addNameError = null
+                            addNameOpen = true
+                        }, modifier = Modifier.size(48.dp).testTag("role_regex_add_name")) {
+                            Icon(Icons.Outlined.Add, "添加名字到正则")
+                        }
+                    }
                     OutlinedTextField(voice, { voice = it }, label = { Text("音色") },
                         maxLines = 4, modifier = Modifier.fillMaxWidth().testTag("role_voice"))
                     Text("语音模型", style = MaterialTheme.typography.labelLarge)
@@ -232,6 +245,30 @@ internal fun BookVoiceRolesDialog(book: Book, onSave: (List<BookVoiceRole>) -> U
         }
         }
     }
+    if (addNameOpen) AlertDialog(onDismissRequest = { addNameOpen = false }, modifier = Modifier.testTag("role_regex_add_dialog"),
+        title = { Text("添加名字到正则") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(addNameText, { addNameText = it; addNameError = null },
+                    label = { Text("要添加的名字") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("role_regex_add_input"))
+                Text("会自动转义特殊字符，并保留现有正则。", style = MaterialTheme.typography.bodySmall)
+                addNameError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = addNameText.isNotBlank(), onClick = {
+                val added = addNameText.trim()
+                val current = pattern
+                runCatching { rolePatternWithName(added, current) }.onSuccess { next ->
+                    if (current.isNotBlank() && next == current) addNameError = "该名字已在正则中"
+                    else {
+                        pattern = next
+                        addNameOpen = false
+                    }
+                }.onFailure { addNameError = "当前名字正则无效，请先修正" }
+            }, modifier = Modifier.testTag("role_regex_add_confirm")) { Text("添加") }
+        },
+        dismissButton = { TextButton(onClick = { addNameOpen = false }) { Text("取消") } })
     deleting?.let { role ->
         AlertDialog(onDismissRequest = { deleting = null }, modifier = Modifier.testTag("role_delete_dialog"),
             title = { Text("删除角色《${role.name}》？", maxLines = 2, overflow = TextOverflow.Ellipsis) }, text = { Text("删除该角色的名字、音色、描述及场景资料。") },
