@@ -1,12 +1,14 @@
 {
-  "versionCode": 132,
-  "versionName": "1.12.1-beta.2",
+  "versionCode": 138,
+  "versionName": "1.12.2-beta.4",
   "prerelease": true,
-  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.12.1-beta.2",
-  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.12.1-beta.2/ERead-1.12.1-beta.2-release.apk",
+  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.12.2-beta.4",
+  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.12.2-beta.4/ERead-1.12.2-beta.4-release.apk",
   "mirrors": [],
   "changelog": [
-    "修复 MiMo 预置音色在连接测试和朗读时返回 HTTP 400 的问题；音色设计模型与预置音色现在分别发送各自支持的参数。",
+    "修复 EPUB／MOBI 原书阅读拖动全书进度后，恢复状态会禁用进度条、导致暂时无法再次跳转的问题。",
+    "章节跳转尚未回执时仍可继续拖动全书进度条，新的目标位置会替换旧请求。",
+    "跳转回执未及时返回时，自动释放阅读状态的等待上限由 8 秒缩短至 1 秒。",
     "更多功能请自行体验。"
   ]
 }
