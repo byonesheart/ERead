@@ -1,16 +1,14 @@
 {
-  "versionCode": 137,
-  "versionName": "1.12.2-beta.3",
+  "versionCode": 138,
+  "versionName": "1.12.2-beta.4",
   "prerelease": true,
-  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.12.2-beta.3",
-  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.12.2-beta.3/ERead-1.12.2-beta.3-release.apk",
+  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.12.2-beta.4",
+  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.12.2-beta.4/ERead-1.12.2-beta.4-release.apk",
   "mirrors": [],
   "changelog": [
-    "多选及文件夹书籍导入改为有界并行，并统一限制所有导入任务的章节并发，阅读期间继续优先响应操作。",
-    "批量导入共用查重索引并按批次提交书架，减少重复文件检查与整库保存。",
-    "MOBI 章节改为并发整理并按需展开正文，减少重复持有整章 HTML。",
-    "增加复制、格式解析、正文、图片与缓存分阶段诊断，便于继续优化大型 EPUB／MOBI 导入。",
-    "修复导入在预排版阶段取消时可能遗留私有文件的问题。",
+    "修复 EPUB／MOBI 原书阅读拖动全书进度后，恢复状态会禁用进度条、导致暂时无法再次跳转的问题。",
+    "章节跳转尚未回执时仍可继续拖动全书进度条，新的目标位置会替换旧请求。",
+    "跳转回执未及时返回时，自动释放阅读状态的等待上限由 8 秒缩短至 1 秒。",
     "更多功能请自行体验。"
   ]
 }
