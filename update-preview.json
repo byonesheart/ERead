@@ -1,14 +1,16 @@
 {
-  "versionCode": 136,
-  "versionName": "1.12.2-beta.2",
+  "versionCode": 137,
+  "versionName": "1.12.2-beta.3",
   "prerelease": true,
-  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.12.2-beta.2",
-  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.12.2-beta.2/ERead-1.12.2-beta.2-release.apk",
+  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.12.2-beta.3",
+  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.12.2-beta.3/ERead-1.12.2-beta.3-release.apk",
   "mirrors": [],
   "changelog": [
-    "编辑角色时，在名字正则输入框右侧点击“+”，输入名字即可自动加入现有正则。",
-    "AI 语音配置改为“当前配置”下拉框，可切换已保存配置，也可直接新建或删除配置。",
-    "修复大型 EPUB 拖动进度条时反复创建隐藏页面造成的卡顿与跳转锁死；进度条停驻后才读取页码，并在跳转无回执时自动恢复阅读操作。",
+    "多选及文件夹书籍导入改为有界并行，并统一限制所有导入任务的章节并发，阅读期间继续优先响应操作。",
+    "批量导入共用查重索引并按批次提交书架，减少重复文件检查与整库保存。",
+    "MOBI 章节改为并发整理并按需展开正文，减少重复持有整章 HTML。",
+    "增加复制、格式解析、正文、图片与缓存分阶段诊断，便于继续优化大型 EPUB／MOBI 导入。",
+    "修复导入在预排版阶段取消时可能遗留私有文件的问题。",
     "更多功能请自行体验。"
   ]
 }
