@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.util.UUID
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipFile
 
 class DocumentImporter(private val context: Context) {
@@ -66,6 +67,13 @@ class DocumentImporter(private val context: Context) {
 
     suspend fun importFiles(uris: List<Uri>, mode: LibraryMode, rule: String, mimeType: String? = null,
                             forceCopy: Boolean = false, reloadBook: Book? = null, onBookImported: suspend (Book) -> Unit = {}): List<Book> = withContext(Dispatchers.IO) {
+        importFilesInternal(uris, mode, rule, mimeType, forceCopy, reloadBook, onBookImported, allowParallel = true)
+    }
+
+    private suspend fun importFilesInternal(uris: List<Uri>, mode: LibraryMode, rule: String, mimeType: String? = null,
+                                            forceCopy: Boolean = false, reloadBook: Book? = null,
+                                            onBookImported: suspend (Book) -> Unit = {},
+                                            allowParallel: Boolean): List<Book> = withContext(Dispatchers.IO) {
         val work = currentCoroutineContext()
         importTask {
             if (mode == LibraryMode.NOVEL) TextParser.validateRule(rule)
@@ -95,7 +103,47 @@ class DocumentImporter(private val context: Context) {
                     books += imported
                 }
             }
-            sources.filterNot { it in imageSources }.forEach { item ->
+            val fileSources = sources.filterNot { it in imageSources }
+            if (allowParallel && reloadBook == null && fileSources.size > 1) {
+                val accepted = Mutex()
+                val finished = AtomicInteger()
+                fileSources.indices.chunked(ImportConcurrency.BOOK_BATCH_SIZE).forEach { batch ->
+                    val results = coroutineScope {
+                        batch.map { index ->
+                            val item = fileSources[index]
+                            async {
+                                val child = DocumentImporter(context)
+                                var failure: Throwable? = null
+                                val imported = try {
+                                    report("并行导入书籍", item.name, finished.get(), fileSources.size)
+                                    child.importFilesInternal(listOf(item.uri), mode, rule, mimeType, forceCopy, null,
+                                        onBookImported = { book -> accepted.withLock { onBookImported(book) } },
+                                        allowParallel = false)
+                                } catch (error: Throwable) {
+                                    failure = error
+                                    emptyList()
+                                } finally {
+                                    report("并行导入书籍", item.name, finished.incrementAndGet(), fileSources.size)
+                                }
+                                ParallelImportResult(item.name, imported, child.lastImportErrors, child.lastImportWarnings, failure)
+                            }
+                        }.awaitAll()
+                    }
+                    for (result in results) {
+                        result.failure?.let { error ->
+                            rethrowCancellation(error)
+                            if (result.errors.isEmpty()) failures += "${result.name}：${error.message ?: "导入失败"}"
+                        }
+                        books += result.books
+                        lastImportWarnings += result.warnings
+                        failures += result.errors
+                    }
+                }
+                lastImportErrors = failures
+                if (books.isEmpty() && failures.isNotEmpty()) throw IllegalArgumentException(failures.joinToString("\n"))
+                return@importTask books
+            }
+            fileSources.forEach { item ->
                 work.ensureActive()
                 val imported = runCatching {
                     if (item.isDirectory) return@runCatching importComicFolder(item, reloadBook) { work.ensureActive() }
@@ -110,19 +158,21 @@ class DocumentImporter(private val context: Context) {
                         // Keep the complete EPUB, including fonts and resources,
                         // after a transient provider grant or an external file is removed.
                         var sourceDigest: String? = null
-                        val reference = if (forceCopy || format in setOf(BookFormat.EPUB, BookFormat.MOBI)) {
-                            val original = File(directory, "source.${format.name.lowercase()}")
-                            sourceDigest = timing.measure("copy") { copy(item.uri, original) { work.ensureActive() } }
-                            SourceReference(original.absolutePath, false)
-                        } else reference(item, directory, "source.${format.name.lowercase()}", retainFallback = format in setOf(BookFormat.PDF, BookFormat.TXT))
+                        val reference = timing.measure("copy") {
+                            if (forceCopy || format in setOf(BookFormat.EPUB, BookFormat.MOBI)) {
+                                val original = File(directory, "source.${format.name.lowercase()}")
+                                sourceDigest = copy(item.uri, original) { work.ensureActive() }
+                                SourceReference(original.absolutePath, false)
+                            } else reference(item, directory, "source.${format.name.lowercase()}", retainFallback = format in setOf(BookFormat.PDF, BookFormat.TXT))
+                        }
                         val imported = withLocalDocument(context, reference.path) { source ->
-                            val parsed = when (format) {
+                            val parsed = timing.measure("import.${format.name.lowercase()}") { when (format) {
                                 BookFormat.TXT -> importText(source, directory, id, item.name.substringBeforeLast('.'), LibraryMode.NOVEL, rule) { sourceDigest = it }
                                 BookFormat.EPUB -> importEpub(source, directory, id, item.name.substringBeforeLast('.'), mode) { work.ensureActive() }
                                 BookFormat.MOBI -> importMobi(source, directory, id, item.name.substringBeforeLast('.'), rule, { work.ensureActive() })
                                 BookFormat.PDF -> importPdf(source, reference.path, directory, id, item.name.substringBeforeLast('.'), mode)
                                 BookFormat.IMAGES -> error("图片应合并导入")
-                            }
+                            } }
                             parsed.copy(sourceFileName = item.name, sourceFileBytes = source.length())
                         }
                         status = "complete"
@@ -148,6 +198,9 @@ class DocumentImporter(private val context: Context) {
             books
         }
     }
+
+    private data class ParallelImportResult(val name: String, val books: List<Book>, val errors: List<String>, val warnings: List<String>,
+                                            val failure: Throwable?)
 
     suspend fun importFolder(uri: Uri, rule: String): Book = withContext(Dispatchers.IO) {
         val work = currentCoroutineContext()
@@ -194,7 +247,7 @@ class DocumentImporter(private val context: Context) {
             val books = mutableListOf<Book>()
             // Each worker owns an importer; progress, diagnostics and errors cannot leak between books.
             // Two books bound peak memory even when each EPUB also prepares chapters concurrently.
-            files.values.toList().chunked(2).forEach { batch ->
+            files.values.toList().chunked(ImportConcurrency.BOOK_BATCH_SIZE).forEach { batch ->
                 val results = coroutineScope { batch.map { item -> async {
                     val child = DocumentImporter(context)
                     var error: String? = null
@@ -280,8 +333,8 @@ class DocumentImporter(private val context: Context) {
                     var html = ""
                     val parsed = MobiArchive.readSlices(original, item.name, check, { html = it }) {}
                     val body = sourceBodyTag(html)
-                    mobiLazyChapters(original, parsed, nested, check) {
-                        it.copy(html = sourceBodyFragment(html.substring(it.sourceStart, it.sourceEnd), body))
+                    mobiLazyChapters(original, parsed, nested, check) { section ->
+                        sourceBodyFragment(html.substring(section.sourceStart, section.sourceEnd), body)
                     }
                 }
                 val pages = chapters.flatMap { it.inlineImages }.map { PageSource(it.path) }
@@ -666,7 +719,9 @@ class DocumentImporter(private val context: Context) {
         diagnostics?.count("expandedCharacters", raw.length.toLong())
         diagnostics?.count("retainedSectionHtmlCharacters", parsed.sections.sumOf { it.html.length.toLong() })
         val body = sourceBodyTag(raw)
-        fun expanded(section: MobiSection) = section.copy(html = sourceBodyFragment(raw.substring(section.sourceStart, section.sourceEnd), body))
+        val sectionHtml: (MobiSection) -> String = { section ->
+            sourceBodyFragment(raw.substring(section.sourceStart, section.sourceEnd), body)
+        }
         val coverPath = parsed.cover?.let { cover ->
             File(directory, "cover.${cover.extension}").apply {
                 writeBytes(cover.bytes)
@@ -674,8 +729,9 @@ class DocumentImporter(private val context: Context) {
             }.let { BitmapLoader.createThumbnail(it, directory) }
         }
         val sections = if (!parsed.hasEmbeddedToc && (rule != DEFAULT_CHAPTER_RULE || parsed.sections.size == 1))
-            writeTextChapters(mobiTextChapters(source, parsed.copy(sections = parsed.sections.map(::expanded)), directory, rule, check), directory)
-        else mobiLazyChapters(source, parsed, directory, check, ::expanded)
+            writeTextChapters(mobiTextChapters(source, parsed, directory, rule, check, sectionHtml), directory)
+        else mobiLazyChapters(source, parsed, directory, check, sectionHtml)
+        raw = ""
         val novel = sections.any { it.characterCount > 0 }
         val chapters = if (novel) sections else sections.filter { it.inlineImages.isNotEmpty() }.map {
             it.copy(textPath = null, pages = it.inlineImages.map { image -> PageSource(image.path) },
@@ -695,7 +751,7 @@ class DocumentImporter(private val context: Context) {
             val cssFiles = mutableMapOf<String, File>()
             val completed = mutableListOf<Chapter>()
             val pending = java.util.ArrayDeque<java.util.concurrent.Future<Chapter>>()
-            val parallelism = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+            val parallelism = ImportConcurrency.chapterParallelism
             val workers = java.util.concurrent.Executors.newFixedThreadPool(parallelism) { task -> Thread(task, "eread-import").apply {
                 priority = Thread.MIN_PRIORITY
             } }
@@ -719,31 +775,34 @@ class DocumentImporter(private val context: Context) {
                     val chapterIndex = index++
                     pending.addLast(workers.submit<Chapter> {
                         check()
-                        val usedImages = mutableMapOf<String, String>()
-                        val plain = measured("text") { HtmlChapterParser.readScannedPlain(section.title, section.html, scan, check, section.sourceNoteTargets) { attributes ->
-                            val reference = HtmlChapterParser.attribute(attributes, "src") ?: HtmlChapterParser.attribute(attributes, "xlink:href")
-                                ?: HtmlChapterParser.attribute(attributes, "href")
-                            val path = reference?.let { runCatching { EpubArchive.resolve(section.path, it) }.getOrNull() }
-                            if (path == null || path !in availableImages) null else synchronized(images) { images[path] ?: measured("images") {
-                                val key = MessageDigest.getInstance("SHA-256").digest(path.toByteArray()).take(10).joinToString("") { "%02x".format(it) }
-                                val image = File(directory, "epub-inline-$key.${imageExtension(path)}")
-                                entries[path]?.takeIf { !it.isDirectory }?.let { entry ->
-                                    zip.getInputStream(entry).use { input -> image.outputStream().use { output ->
-                                        val buffer = ByteArray(32 * 1024)
-                                        while (true) {
-                                            check()
-                                            val count = input.read(buffer)
-                                            if (count < 0) break
-                                            output.write(buffer, 0, count)
-                                        }
-                                    } }
-                                    image.absolutePath.also { images[path] = it }
-                                }
-                            } }?.also { usedImages[attributes] = it }
-                        } }
-                        check()
-                        measured("cache") { saveLazyChapter(directory, chapterIndex, plain, displayHtml, section.css,
-                            usedImages, section.sourceNoteTargets, section.path, cssFiles).copy(tocParentTitle = section.tocParentTitle) }
+                        ImportConcurrency.withChapterSlot(check) {
+                            check()
+                            val usedImages = mutableMapOf<String, String>()
+                            val plain = measured("text") { HtmlChapterParser.readScannedPlain(section.title, section.html, scan, check, section.sourceNoteTargets) { attributes ->
+                                val reference = HtmlChapterParser.attribute(attributes, "src") ?: HtmlChapterParser.attribute(attributes, "xlink:href")
+                                    ?: HtmlChapterParser.attribute(attributes, "href")
+                                val path = reference?.let { runCatching { EpubArchive.resolve(section.path, it) }.getOrNull() }
+                                if (path == null || path !in availableImages) null else synchronized(images) { images[path] ?: measured("images") {
+                                    val key = MessageDigest.getInstance("SHA-256").digest(path.toByteArray()).take(10).joinToString("") { "%02x".format(it) }
+                                    val image = File(directory, "epub-inline-$key.${imageExtension(path)}")
+                                    entries[path]?.takeIf { !it.isDirectory }?.let { entry ->
+                                        zip.getInputStream(entry).use { input -> image.outputStream().use { output ->
+                                            val buffer = ByteArray(32 * 1024)
+                                            while (true) {
+                                                check()
+                                                val count = input.read(buffer)
+                                                if (count < 0) break
+                                                output.write(buffer, 0, count)
+                                            }
+                                        } }
+                                        image.absolutePath.also { images[path] = it }
+                                    }
+                                } }?.also { usedImages[attributes] = it }
+                            } }
+                            check()
+                            measured("cache") { saveLazyChapter(directory, chapterIndex, plain, displayHtml, section.css,
+                                usedImages, section.sourceNoteTargets, section.path, cssFiles).copy(tocParentTitle = section.tocParentTitle) }
+                        }
                     })
                     diagnostics?.maximum("pendingChapters", pending.size.toLong())
                     diagnostics?.count("reusedScans", if (scan != null) 1 else 0)
@@ -762,80 +821,118 @@ class DocumentImporter(private val context: Context) {
 
     private fun <T> measured(stage: String, block: () -> T): T = diagnostics?.measure(stage, block) ?: block()
 
-    private fun mobiLazyChapters(source: File, parsed: ParsedMobi, directory: File, checkActive: () -> Unit, expand: (MobiSection) -> MobiSection): List<Chapter> {
+    private fun mobiLazyChapters(source: File, parsed: ParsedMobi, directory: File, checkActive: () -> Unit,
+                                 sectionHtml: (MobiSection) -> String): List<Chapter> {
         val resources = parsed.images.associateBy { it.recIndex }
-        val cache = mutableMapOf<Int, String>()
+        val imageCache = mutableMapOf<Int, String>()
         val cssFiles = mutableMapOf<String, File>()
-        return parsed.sections.mapIndexed { index, storedSection ->
-            val section = expand(storedSection)
-            checkActive()
-            report("缓存 MOBI 章节", section.title, index, parsed.sections.size)
-            val images = mutableMapOf<String, String>()
-            val plain = measured("text") { HtmlChapterParser.readPlainWithNotes(section.title, section.html, checkActive, section.sourceNoteTargets) { attributes ->
-                val reference = HtmlChapterParser.attribute(attributes, "recindex")?.toIntOrNull()
-                    ?: (HtmlChapterParser.attribute(attributes, "src") ?: HtmlChapterParser.attribute(attributes, "xlink:href")
-                        ?: HtmlChapterParser.attribute(attributes, "href"))?.let { src ->
-                        Regex("kindle:embed:([0-9a-v]+)", RegexOption.IGNORE_CASE).find(src)?.groupValues?.get(1)?.toIntOrNull(32)
+        val completed = mutableListOf<Chapter>()
+        val pending = java.util.ArrayDeque<java.util.concurrent.Future<Chapter>>()
+        val parallelism = ImportConcurrency.chapterParallelism
+        val workers = java.util.concurrent.Executors.newFixedThreadPool(parallelism) { task -> Thread(task, "eread-mobi-import").apply {
+            priority = Thread.MIN_PRIORITY
+        } }
+        val check = { ImportWorkPriority.checkpoint(checkActive)
+            if (Thread.currentThread().isInterrupted) throw CancellationException("导入已取消") }
+        fun collect() {
+            check()
+            try { completed += pending.removeFirst().get() }
+            catch (error: java.util.concurrent.ExecutionException) { throw error.cause ?: error }
+        }
+        return try {
+            parsed.sections.forEachIndexed { index, section ->
+                check()
+                while (pending.size >= if (ImportWorkPriority.reading) 1 else parallelism) collect()
+                pending.addLast(workers.submit<Chapter> {
+                    check()
+                    ImportConcurrency.withChapterSlot(check) {
+                        check()
+                        val html = sectionHtml(section)
+                        report("缓存 MOBI 章节", section.title, index, parsed.sections.size)
+                        val images = mutableMapOf<String, String>()
+                        val plain = measured("text") { HtmlChapterParser.readPlainWithNotes(section.title, html, check, section.sourceNoteTargets) { attributes ->
+                            val reference = HtmlChapterParser.attribute(attributes, "recindex")?.toIntOrNull()
+                                ?: (HtmlChapterParser.attribute(attributes, "src") ?: HtmlChapterParser.attribute(attributes, "xlink:href")
+                                    ?: HtmlChapterParser.attribute(attributes, "href"))?.let { src ->
+                                    Regex("kindle:embed:([0-9a-v]+)", RegexOption.IGNORE_CASE).find(src)?.groupValues?.get(1)?.toIntOrNull(32)
+                                }
+                            val resource = reference?.let(resources::get)
+                            if (resource == null) null else synchronized(imageCache) {
+                                imageCache[resource.recIndex] ?: run {
+                                    val image = File(directory, "mobi-inline-${resource.recIndex}.${resource.extension}")
+                                    measured("images") { MobiArchive.copyImage(source, resource, image, check) }
+                                    image.absolutePath.also { imageCache[resource.recIndex] = it }
+                                }
+                            }?.also { images[attributes] = it }
+                        } }
+                        measured("cache") { saveLazyChapter(directory, index, plain, html, parsed.css, images, section.sourceNoteTargets, cssFiles = cssFiles)
+                            .copy(tocParentTitle = section.tocParentTitle) }
                     }
-                val resource = reference?.let(resources::get)
-                if (resource == null) null else cache.getOrPut(resource.recIndex) {
-                    val image = File(directory, "mobi-inline-${resource.recIndex}.${resource.extension}")
-                    measured("images") { MobiArchive.copyImage(source, resource, image, checkActive) }
-                    image.absolutePath
-                }.also { images[attributes] = it }
-            } }
-            measured("cache") { saveLazyChapter(directory, index, plain, section.html, parsed.css, images, section.sourceNoteTargets, cssFiles = cssFiles)
-                .copy(tocParentTitle = section.tocParentTitle) }
-        }.let { chapters -> if (parsed.hasEmbeddedToc) chapters else chapters.filter { it.characterCount > 0 || it.inlineImages.isNotEmpty() } }
+                })
+                diagnostics?.maximum("pendingChapters", pending.size.toLong())
+            }
+            while (pending.isNotEmpty()) collect()
+            if (parsed.hasEmbeddedToc) completed else completed.filter { it.characterCount > 0 || it.inlineImages.isNotEmpty() }
+        } finally {
+            pending.forEach { it.cancel(true) }
+            workers.shutdownNow()
+            while (!workers.awaitTermination(50, java.util.concurrent.TimeUnit.MILLISECONDS)) { /* Never leave a writer in an import being removed. */ }
+        }
     }
 
     private fun epubTextChapters(source: File, parsed: ParsedEpub, directory: File): List<ParsedTextChapter> {
         val cache = mutableMapOf<String, String>()
         val available = parsed.imagePaths.toSet()
         return parsed.sections.mapIndexed { index, section ->
-            report("解析 EPUB 章节", section.title, index, parsed.sections.size)
-            HtmlChapterParser.readWithNotes(section.title, section.html, css = section.css, noteTargets = section.sourceNoteTargets) { attributes ->
-                val reference = HtmlChapterParser.attribute(attributes, "src") ?: HtmlChapterParser.attribute(attributes, "xlink:href")
-                    ?: HtmlChapterParser.attribute(attributes, "href")
-                val path = reference?.let { runCatching { EpubArchive.resolve(section.path, it) }.getOrNull() }
-                if (path == null || path !in available) null else cache.getOrPut(path) {
-                    val key = MessageDigest.getInstance("SHA-256").digest(path.toByteArray()).take(10).joinToString("") { "%02x".format(it) }
-                    val image = File(directory, "epub-inline-$key.${imageExtension(path)}")
-                    if (!image.isFile || image.length() == 0L) try {
-                        EpubArchive.copyEntry(source, path, image)
-                    } catch (error: Throwable) {
-                        image.delete()
-                        throw error
+            ImportConcurrency.withChapterSlot({}) {
+                report("解析 EPUB 章节", section.title, index, parsed.sections.size)
+                HtmlChapterParser.readWithNotes(section.title, section.html, css = section.css, noteTargets = section.sourceNoteTargets) { attributes ->
+                    val reference = HtmlChapterParser.attribute(attributes, "src") ?: HtmlChapterParser.attribute(attributes, "xlink:href")
+                        ?: HtmlChapterParser.attribute(attributes, "href")
+                    val path = reference?.let { runCatching { EpubArchive.resolve(section.path, it) }.getOrNull() }
+                    if (path == null || path !in available) null else cache.getOrPut(path) {
+                        val key = MessageDigest.getInstance("SHA-256").digest(path.toByteArray()).take(10).joinToString("") { "%02x".format(it) }
+                        val image = File(directory, "epub-inline-$key.${imageExtension(path)}")
+                        if (!image.isFile || image.length() == 0L) try {
+                            EpubArchive.copyEntry(source, path, image)
+                        } catch (error: Throwable) {
+                            image.delete()
+                            throw error
+                        }
+                        image.absolutePath
                     }
-                    image.absolutePath
-                }
-            }.copy(tocParentTitle = section.tocParentTitle)
+                }.copy(tocParentTitle = section.tocParentTitle)
+            }
         }
     }
 
-    private fun mobiTextChapters(source: File, parsed: ParsedMobi, directory: File, rule: String, checkActive: () -> Unit = {}): List<ParsedTextChapter> {
+    private fun mobiTextChapters(source: File, parsed: ParsedMobi, directory: File, rule: String, checkActive: () -> Unit = {},
+                                 sectionHtml: (MobiSection) -> String = { it.html }): List<ParsedTextChapter> {
         val resources = parsed.images.associateBy { it.recIndex }
         val cache = mutableMapOf<Int, String>()
         val content = parsed.sections.mapIndexed { index, section ->
-            report("解析 MOBI 章节", section.title, index, parsed.sections.size)
-            HtmlChapterParser.readWithNotes(section.title, section.html, css = parsed.css, checkActive = checkActive, noteTargets = section.sourceNoteTargets) { attributes ->
-                val reference = HtmlChapterParser.attribute(attributes, "recindex")?.toIntOrNull()
-                    ?: (HtmlChapterParser.attribute(attributes, "src") ?: HtmlChapterParser.attribute(attributes, "xlink:href")
-                        ?: HtmlChapterParser.attribute(attributes, "href"))?.let { src ->
-                        Regex("kindle:embed:([0-9a-v]+)", RegexOption.IGNORE_CASE).find(src)?.groupValues?.get(1)?.toIntOrNull(32)
+            ImportConcurrency.withChapterSlot(checkActive) {
+                report("解析 MOBI 章节", section.title, index, parsed.sections.size)
+                val html = sectionHtml(section)
+                HtmlChapterParser.readWithNotes(section.title, html, css = parsed.css, checkActive = checkActive, noteTargets = section.sourceNoteTargets) { attributes ->
+                    val reference = HtmlChapterParser.attribute(attributes, "recindex")?.toIntOrNull()
+                        ?: (HtmlChapterParser.attribute(attributes, "src") ?: HtmlChapterParser.attribute(attributes, "xlink:href")
+                            ?: HtmlChapterParser.attribute(attributes, "href"))?.let { src ->
+                            Regex("kindle:embed:([0-9a-v]+)", RegexOption.IGNORE_CASE).find(src)?.groupValues?.get(1)?.toIntOrNull(32)
+                        }
+                    val resource = reference?.let(resources::get)
+                    if (resource == null) null else cache.getOrPut(resource.recIndex) {
+                        val image = File(directory, "mobi-inline-${resource.recIndex}.${resource.extension}")
+                        if (!image.isFile || image.length() == 0L) try {
+                            measured("images") { MobiArchive.copyImage(source, resource, image, checkActive) }
+                        } catch (error: Throwable) {
+                            image.delete()
+                            throw error
+                        }
+                        image.absolutePath
                     }
-                val resource = reference?.let(resources::get)
-                if (resource == null) null else cache.getOrPut(resource.recIndex) {
-                    val image = File(directory, "mobi-inline-${resource.recIndex}.${resource.extension}")
-                    if (!image.isFile || image.length() == 0L) try {
-                        MobiArchive.copyImage(source, resource, image)
-                    } catch (error: Throwable) {
-                        image.delete()
-                        throw error
-                    }
-                    image.absolutePath
-                }
-            }.copy(tocParentTitle = section.tocParentTitle)
+                }.copy(tocParentTitle = section.tocParentTitle)
+            }
         }
         val sections = (if (content.none { it.text.isNotBlank() }) content
             else if (!parsed.hasEmbeddedToc && rule != DEFAULT_CHAPTER_RULE) HtmlChapterParser.split(HtmlChapterParser.merge(content), rule)

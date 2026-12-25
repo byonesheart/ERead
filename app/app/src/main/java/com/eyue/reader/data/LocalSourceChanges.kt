@@ -49,6 +49,12 @@ internal class LocalSourceChanges(private val context: Context) {
                 if (digest != null) putString(book.id, digest)
             }.apply()
     }
+
+    /** A staged importer may have recorded a baseline before the shelf batch is committed. */
+    fun discard(bookId: String) {
+        preferences.edit().remove(bookId + ":verified").remove(bookId + ":checked").remove(bookId).remove(bookId + ":text")
+            .remove(bookId + ":key").remove(bookId + ":identity").apply()
+    }
     /** Only a successful source save or download may reset the accepted content baseline. */
     fun accepted(book: Book, check: () -> Unit = {}) {
         imported(book, fingerprint(sourcePaths(book), check))

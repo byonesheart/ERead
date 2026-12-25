@@ -467,6 +467,20 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
             taskImporter.progress.collect { if (activeImportId == request.id && !preparingLayout) updateImportProgress(it) }
         }
         val notices = mutableListOf<String>()
+        val importedBatch = mutableListOf<Book>()
+        var lookup = if (!request.external && request.webDavId == null) ImportBookLookup(application, state.books) else null
+        suspend fun flushImportBatch() {
+            if (importedBatch.isEmpty()) return
+            val batch = importedBatch.toList()
+            withContext(NonCancellable + Dispatchers.Main) {
+                // Publish the whole conflict-free run together, then reset the identity index for the new shelf.
+                state = state.copy(books = state.books + batch)
+                importedBatch.clear()
+                saves.cancelPending()
+                persistNow()
+                lookup = ImportBookLookup(application, state.books)
+            }
+        }
         var completed = 0
         suspend fun acceptBook(imported: Book) = withContext(Dispatchers.Main) {
             val incoming = when {
@@ -474,19 +488,41 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                 imported.format == BookFormat.IMAGES -> imported.copy(mode = LibraryMode.COMIC)
                 else -> imported
             }
-            val book = acceptImportedBook(incoming, notices, prepareLayout = !request.external && request.webDavId == null,
-                compareContents = request.external || request.webDavId != null)
-            completed++
-            pendingImports = pendingImports.map { if (it.id == request.id) it.copy(mode = book?.mode ?: incoming.mode, completed = completed,
-                total = if (request.bookFolder) maxOf(completed, taskImporter.progress.value?.total ?: it.total) else it.total) else it }
-            if (completed == 1 && book != null) {
-                if (activeBookId == null && mode == request.mode) mode = book.mode
-                if (request.external && request.id !in dismissedExternalOpens) {
-                    request.requestId?.let { requestId -> withContext(Dispatchers.IO) {
-                        application.getSharedPreferences("external_open", 0).edit()
-                            .putString("request_id", requestId).putString("book_id", book.id).commit()
-                    } }
-                    open(book)
+            try {
+                val compareContents = request.external || request.webDavId != null
+                val candidates = if (compareContents) emptyList() else lookup?.candidates(incoming).orEmpty()
+                val book = if (!compareContents && candidates.isEmpty()) {
+                    // Let the process-level cleanup own this book before layout preparation can be canceled.
+                    importedBatch += incoming
+                    lookup?.add(incoming)
+                    if (!request.external) notices += prepareImportedBooks(listOf(incoming))
+                    incoming
+                } else {
+                    // A duplicate or conflict is a transaction boundary; keep the question and prior books in order.
+                    flushImportBatch()
+                    acceptImportedBook(incoming, notices, prepareLayout = !compareContents, compareContents = compareContents).also {
+                        lookup = ImportBookLookup(application, state.books)
+                    }
+                }
+                completed++
+                pendingImports = pendingImports.map { if (it.id == request.id) it.copy(mode = book?.mode ?: incoming.mode, completed = completed,
+                    total = if (request.bookFolder) maxOf(completed, taskImporter.progress.value?.total ?: it.total) else it.total) else it }
+                if (completed == 1 && book != null) {
+                    if (activeBookId == null && mode == request.mode) mode = book.mode
+                    if (request.external && request.id !in dismissedExternalOpens) {
+                        request.requestId?.let { requestId -> withContext(Dispatchers.IO) {
+                            application.getSharedPreferences("external_open", 0).edit()
+                                .putString("request_id", requestId).putString("book_id", book.id).commit()
+                        } }
+                        open(book)
+                    }
+                }
+            } finally {
+                if (state.books.none { it.id == incoming.id } && importedBatch.none { it.id == incoming.id }) {
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        repository.removeBookFiles(incoming)
+                        LocalSourceChanges(application).discard(incoming.id)
+                    }
                 }
             }
         }
@@ -504,9 +540,23 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                 else taskImporter.importFiles(request.uris, request.mode, state.settings.chapterRule, request.mimeType,
                     forceCopy = request.external || request.webDavId != null, onBookImported = ::acceptBook)
             }
+            flushImportBatch()
             notices += taskImporter.lastImportErrors + if (request.external) emptyList() else taskImporter.lastImportWarnings
             message = notices.takeIf { it.isNotEmpty() }?.joinToString("\n")
-        } finally { progressJob.cancelAndJoin() }
+        } finally {
+            if (importedBatch.isNotEmpty()) {
+                val abandoned = importedBatch.toList()
+                importedBatch.clear()
+                withContext(NonCancellable + Dispatchers.IO) {
+                    val changes = LocalSourceChanges(application)
+                    abandoned.forEach { book ->
+                        repository.removeBookFiles(book)
+                        changes.discard(book.id)
+                    }
+                }
+            }
+            progressJob.cancelAndJoin()
+        }
     }
 
     fun resolveImportConflict(keepIds: Set<String>) {
@@ -574,6 +624,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                         repository.removeBookFiles(book)
                         removeReaderPageCaches(getApplication(), book.id)
                         AiSpeechCache(getApplication()).clear(book.id)
+                        LocalSourceChanges(getApplication()).discard(book.id)
                     } }
                 }
             }
@@ -581,6 +632,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         } finally {
             if (state.books.none { it.id == incoming.id }) withContext(NonCancellable + Dispatchers.IO) {
                 repository.removeBookFiles(incoming)
+                LocalSourceChanges(getApplication()).discard(incoming.id)
             }
         }
     }

@@ -22,7 +22,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -107,19 +109,15 @@ class ImportQueueRobolectricTest {
         root.deleteRecursively()
     }
 
-    @Test fun anotherBatchQueuesWhileParsingAndCompletedBooksAreReadableBeforeTheBatchEnds() {
+    @Test fun anotherBatchQueuesWhileParsingAndCompletedCountAdvancesBeforeTheBatchCommit() {
         val first = source("first.txt")
         val held = source("held.txt", held = true)
         val last = source("last.txt")
         openLibrary()
         vm.importFiles(listOf(first, held), LibraryMode.NOVEL)
-        await { "held.txt" in opened && vm.state.books.size == 1 }
-        val imported = vm.state.books.single()
-        assertEquals("first", imported.title)
-        assertEquals(1, vm.pendingImport!!.completed)
-        assertEquals(1, LibraryRepository(app).load().books.size)
-        vm.open(imported)
-        await { vm.activeBookId == imported.id }
+        await { "held.txt" in opened && vm.pendingImport?.completed == 1 }
+        assertEquals(0, vm.state.books.size)
+        assertTrue(LibraryRepository(app).load().books.isEmpty())
 
         vm.importFiles(listOf(last), LibraryMode.NOVEL)
         assertEquals(2, vm.pendingImports.size)
@@ -132,7 +130,6 @@ class ImportQueueRobolectricTest {
         gates.getValue("held.txt").countDown()
         await { !vm.importing && vm.pendingImports.isEmpty() && vm.state.books.size == 3 }
         assertEquals(setOf("first", "held", "last"), vm.state.books.map { it.title }.toSet())
-        assertEquals(imported.id, vm.activeBookId)
         assertEquals(3, LibraryRepository(app).load().books.size)
         assertNull("Successful import should not show a toast", vm.message)
     }
@@ -166,7 +163,8 @@ class ImportQueueRobolectricTest {
         val last = source("next.txt")
         openLibrary()
         vm.importFiles(listOf(first, Uri.fromFile(invalid), held), LibraryMode.NOVEL)
-        await { "held.txt" in opened && vm.state.books.size == 1 }
+        await { "held.txt" in opened && vm.pendingImport?.completed == 1 }
+        assertEquals(0, vm.state.books.size)
         vm.importFiles(listOf(last), LibraryMode.NOVEL)
         gates.getValue("held.txt").countDown()
         await { !vm.importing && vm.pendingImports.isEmpty() && vm.state.books.size == 3 }
@@ -279,7 +277,7 @@ class ImportQueueRobolectricTest {
         assertTrue(saved.chapters.map { File(requireNotNull(it.textPath)).readText() }.joinToString("\n").contains("保留下来的修改。"))
     }
 
-    @Test fun importerPublishesEachBookBeforeReadingTheNextAndKeepsImagesTogether() = runBlocking<Unit> {
+    @Test fun importerReadsFilesConcurrentlyButSerializesCallbacksAndKeepsImagesTogether() = runBlocking<Unit> {
         val first = source("one.txt")
         val second = source("two.txt")
         val release = CompletableDeferred<Unit>()
@@ -292,7 +290,9 @@ class ImportQueueRobolectricTest {
         }
         try {
             assertEquals("one", delivered.await().title)
-            assertFalse("two.txt" in opened)
+            withTimeout(2_000) {
+                while ("two.txt" !in opened) delay(10)
+            }
         } finally { release.complete(Unit) }
         assertEquals(listOf("one", "two"), task.await().map { it.title })
 
@@ -342,8 +342,8 @@ class ImportQueueRobolectricTest {
         vm.importFiles(listOf(sourceUri(right), source("after-conflict.txt")), LibraryMode.NOVEL)
         await { vm.pendingImportConflict != null }
         assertEquals(listOf(original.id), vm.pendingImportConflict!!.existing.map { it.id })
-        assertEquals(listOf(original), vm.state.books)
-        assertFalse("after-conflict.txt" in opened)
+        assertEquals(1, vm.state.books.count { it.id == original.id })
+        assertTrue("An unrelated file may be prepared while the conflict is open", "after-conflict.txt" in opened)
         vm.resolveImportConflict(emptySet())
         assertNotNull(vm.pendingImportConflict)
         vm.resolveImportConflict(setOf(original.id))
@@ -352,6 +352,22 @@ class ImportQueueRobolectricTest {
         assertTrue(left.exists())
         assertTrue(right.exists())
         assertEquals(2, File(app.filesDir, "books").listFiles()!!.size)
+    }
+
+    @Test fun sameNameFilesInsideOneBatchShareTheStagedIdentityIndex() {
+        val left = File(root, "left/same.txt").apply { parentFile!!.mkdirs(); writeText("第一章\n第一份内容。") }
+        val right = File(root, "right/same.txt").apply { parentFile!!.mkdirs(); writeText("第一章\n另一份不同的内容。") }
+        openLibrary()
+        vm.importFiles(listOf(sourceUri(left), sourceUri(right)), LibraryMode.NOVEL)
+        await { vm.pendingImportConflict != null }
+        val conflict = requireNotNull(vm.pendingImportConflict)
+        assertEquals("same", conflict.incoming.title)
+        assertEquals(1, conflict.existing.size)
+        assertEquals(listOf(conflict.existing.single().id), vm.state.books.map { it.id })
+
+        vm.resolveImportConflict(setOf(conflict.existing.single().id, conflict.incoming.id))
+        await { !vm.importing && vm.pendingImports.isEmpty() }
+        assertEquals(setOf(conflict.existing.single().id, conflict.incoming.id), vm.state.books.map { it.id }.toSet())
     }
 
     @Test fun uncertainSameNameCanKeepBothOrReplaceOnlyTheChosenExistingCopy() {

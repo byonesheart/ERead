@@ -8,7 +8,7 @@ data class ImportProgress(
     val fraction: Float? = null
 )
 
-/** One queued batch. Completed books leave this placeholder and are immediately available on the shelf. */
+/** One queued batch; completed counts advance while conflict-free books commit together at a batch boundary. */
 data class PendingImport(
     val title: String,
     val mode: LibraryMode,

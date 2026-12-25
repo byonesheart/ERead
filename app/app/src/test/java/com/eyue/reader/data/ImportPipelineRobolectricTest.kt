@@ -46,6 +46,12 @@ class ImportPipelineRobolectricTest {
             assertFalse(report.contains("private-fixture"))
             assertFalse(report.contains(root.path))
             assertFalse(report.contains("正文"))
+            val stages = json.getJSONObject("stageMs")
+            assertTrue(stages.has("copy"))
+            assertTrue(stages.has("epub.catalog"))
+            assertTrue(stages.has("epub.read"))
+            assertTrue(stages.has("text"))
+            assertTrue(stages.has("cache"))
             assertEquals(1, File(book.sourcePath!!).parentFile!!.listFiles()!!.count { it.name.startsWith("styles-") })
         }
     }
