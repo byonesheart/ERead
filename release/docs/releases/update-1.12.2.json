@@ -1,0 +1,25 @@
+{
+  "versionCode": 139,
+  "versionName": "1.12.2",
+  "releaseUrl": "https://github.com/byonesheart/ERead/releases/tag/v1.12.2",
+  "downloadUrl": "https://github.com/byonesheart/ERead/releases/download/v1.12.2/ERead-1.12.2-release.apk",
+  "mirrors": [
+    {
+      "name": "百度网盘",
+      "url": "https://pan.baidu.com/s/1a_FjRg3AdmtNuvVxLRS8xw",
+      "extractionCode": "READ"
+    },
+    {
+      "name": "夸克网盘",
+      "url": "https://pan.quark.cn/s/e0e1586e777f",
+      "extractionCode": "aVUR"
+    }
+  ],
+  "changelog": [
+    "多选与文件夹导入采用有界并行，所有导入任务共享章节并发上限；批量入库共用查重索引并合并书架提交。",
+    "MOBI 按章并发整理，减少重复持有正文；新增复制、目录、解析、正文、图片与缓存的分阶段诊断。",
+    "修复 EPUB／MOBI 全书进度跳转期间进度条会被恢复状态暂时禁用的问题，跳转未完成时仍可继续拖动。",
+    "跳转回执未及时返回时，自动释放阅读状态的等待时间由 8 秒缩短至 1 秒。",
+    "更多功能请自行体验。"
+  ]
+}
