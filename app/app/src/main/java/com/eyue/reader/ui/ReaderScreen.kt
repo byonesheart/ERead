@@ -551,7 +551,7 @@ internal fun ReaderScreen(
         if (!sourceEbook || target == null || layoutState.phase != ReaderLayoutPhase.RESTORING) return@LaunchedEffect
         val generation = layoutState.generation
         val request = layoutState.restoreRequest
-        delay(8_000)
+        delay(1_000)
         if (ebookNavigationChapter == target && layoutState.phase == ReaderLayoutPhase.RESTORING &&
             layoutState.generation == generation && layoutState.restoreRequest == request) {
             ebookNavigationChapter = null
@@ -1735,7 +1735,8 @@ internal fun ReaderScreen(
                             if (draft != null) try { seekProgress(draft) } catch (_: Exception) {
                                 scope.launch { snackbar.showSnackbar("无法跳转到目标位置，请重试") }
                             }
-                        }, enabled = (!raster || totalPages > 1) && !layoutState.preparing && !layoutState.restoring,
+                        }, enabled = (!raster || totalPages > 1) && !layoutState.preparing &&
+                            (!layoutState.restoring || sourceEbook && ebookNavigationChapter != null),
                         modifier = Modifier.weight(1f).height(36.dp).testTag("reader_progress").semantics { contentDescription = "全书阅读进度" })
                     IconButton(onClick = { jumpChapter(1) }, enabled = chapterIndex < book.chapters.lastIndex && !layoutState.preparing && !layoutState.restoring) {
                         Icon(Icons.Outlined.SkipNext, "下一章", Modifier.size(22.dp))
